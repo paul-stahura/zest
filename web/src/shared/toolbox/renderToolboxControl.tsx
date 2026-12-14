@@ -8,14 +8,31 @@ type RenderToolboxControlProps = {
 
 export function RenderToolboxControl({ control }: RenderToolboxControlProps) {
   if (control.kind === "toggle") {
+    const aligned = control.alignedLines;
+    const activeColor = control.activeLabelColor;
+    const className = [
+      "zest-toggle-label",
+      aligned === undefined ? "" : "zest-toggle-aligned",
+      activeColor === undefined ? "" : "zest-toggle-active-color",
+    ].filter((name) => name !== "").join(" ");
     return (
-      <label className="zest-toggle-label">
-        <span
-          className="zest-label"
-          style={control.labelColor === undefined ? undefined : { color: control.labelColor }}
-        >
-          {control.label}
-        </span>
+      <label
+        className={className}
+        ref={activeColor === undefined ? undefined : (node) => {
+          if (node !== null) node.style.setProperty("--toggle-active", activeColor);
+        }}
+      >
+        {aligned === undefined ? (
+          <span
+            className="zest-label"
+            style={control.labelColor === undefined ? undefined : { color: control.labelColor }}
+          >
+            {control.label}
+          </span>
+        ) : (
+          <span className="zest-label-lead">{aligned.lead}</span>
+        )}
+        {aligned === undefined ? null : <span className="zest-label-term">{aligned.lines[0]}</span>}
         <span className="zest-toggle-track">
           <input
             type="checkbox"
@@ -26,6 +43,10 @@ export function RenderToolboxControl({ control }: RenderToolboxControlProps) {
           <span className="zest-toggle-track-bg" />
           <span className="zest-toggle-thumb-dot" />
         </span>
+        {aligned === undefined ? null : <span className="zest-label-cont">{aligned.lines[1]}</span>}
+        {aligned !== undefined && aligned.lines.length === 3 ? (
+          <span className="zest-label-cont2">{aligned.lines[2]}</span>
+        ) : null}
       </label>
     );
   }

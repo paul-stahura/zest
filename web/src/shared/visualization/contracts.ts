@@ -52,10 +52,32 @@ export type ToolboxSection = {
    * (no chevron, not collapsible). Useful for "always visible" top-of-dock controls.
    */
   bare?: boolean;
+  /**
+   * When true, the dock leaves a large gap above this section, splitting the
+   * sections sorted before it from the ones after it into two visual groups.
+   */
+  spaceBefore?: boolean;
 };
 
 export type ToolboxControl =
-  | { kind: "toggle"; id: string; label: string; labelColor?: string; value: boolean; onChange(v: boolean): void }
+  | {
+      kind: "toggle";
+      id: string;
+      label: string;
+      labelColor?: string;
+      /**
+       * Stays the normal dim label color, and takes this color while the pointer
+       * is on the row or the toggle is on, so a boundary's name can match its line.
+       */
+      activeLabelColor?: string;
+      /**
+       * Draws the label as a lead plus two or three terms. Later terms start in
+       * the same column as the first, so a leading + lines up under a leading −.
+       */
+      alignedLines?: { lead: string; lines: readonly [string, string] | readonly [string, string, string] };
+      value: boolean;
+      onChange(v: boolean): void;
+    }
   | { kind: "number"; id: string; label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void }
   | { kind: "range-slider"; id: string; label: string; value: number; defaultValue?: number; min: number; max: number; step: number; onChange(v: number): void; onStepChange?(step: number): void; onRangeChange?(min: number, max: number): void }
   | { kind: "select"; id: string; label: string; value: string; options: { label: string; value: string }[]; onChange(v: string): void }

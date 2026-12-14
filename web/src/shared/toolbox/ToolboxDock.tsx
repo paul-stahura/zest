@@ -102,9 +102,10 @@ export function ToolboxDock({ sections, ctx }: ToolboxDockProps) {
         const stableKey = toolboxSectionStableKey(section);
         const isCollapsed = collapsed[stableKey] === true;
         const CustomPanel = section.CustomPanel;
+        const spaceClass = section.spaceBefore === true ? " toolbox-section-space-before" : "";
         if (section.bare === true) {
           return (
-            <section key={stableKey} className="toolbox-section toolbox-section-bare">
+            <section key={stableKey} className={`toolbox-section toolbox-section-bare${spaceClass}`}>
               <div className="toolbox-section-body">
                 {CustomPanel !== undefined ? <CustomPanel ctx={ctx} /> : null}
                 {(section.controls ?? []).map((control) => (
@@ -115,7 +116,7 @@ export function ToolboxDock({ sections, ctx }: ToolboxDockProps) {
           );
         }
         return (
-          <section key={stableKey} className="toolbox-section">
+          <section key={stableKey} className={`toolbox-section${spaceClass}`}>
             <button
               type="button"
               ref={(el) => { headerRefs.current.set(stableKey, el); }}

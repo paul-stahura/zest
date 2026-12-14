@@ -1,5 +1,6 @@
 import {
   cssFromFitLocal,
+  fitLocalFromCss,
   hoverSearchBox,
   pickNearestZeroHover,
   type FitLocalCssMap,
@@ -24,6 +25,21 @@ describe("cssFromFitLocal", () => {
     const css = cssFromFitLocal(1, 1, MAP);
     expect(css.x).toBeCloseTo(600, 8);
     expect(css.y).toBeCloseTo(100, 8);
+  });
+});
+
+describe("fitLocalFromCss", () => {
+  it("returns the fit-local point that cssFromFitLocal put at that pixel", () => {
+    const map: FitLocalCssMap = { ...MAP, scaleX: 0.5, scaleY: 0.002, offsetX: 3, offsetY: -1 };
+    const css = cssFromFitLocal(-12.5, 2500, map);
+    const local = fitLocalFromCss(css.x, css.y, map);
+    expect(local?.x).toBeCloseTo(-12.5, 9);
+    expect(local?.y).toBeCloseTo(2500, 9);
+  });
+
+  it("returns null when the camera has no width", () => {
+    const flat: FitLocalCssMap = { ...MAP, left: 2, right: 2 };
+    expect(fitLocalFromCss(10, 10, flat)).toBeNull();
   });
 });
 

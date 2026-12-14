@@ -5,10 +5,11 @@ import {
   fracTDisplayFilterIsInactive,
   fracTKeptByDisplay,
   fracTMatchesJustOne,
+  fracTQuartersFromLegacyPreset,
   fracTRangeIsInactive,
   fracTThousandthsBin,
   parseFracTJustOneDigits,
-  parseFracTQuarterPreset,
+  parseFracTQuarters,
   scatterFracSlot,
   twinDragDataDelta,
 } from "@/shared/math/zerosOfF/fracTDisplayFilter";
@@ -111,7 +112,7 @@ describe("fracTKeptByDisplay", () => {
     })).toBe(true);
   });
 
-  it("uses the quarter radios only while the checkbox is on", () => {
+  it("uses the quarter checkboxes only while the master box is on", () => {
     const base = {
       kind: "range" as const,
       rangeMin: 0,
@@ -119,38 +120,47 @@ describe("fracTKeptByDisplay", () => {
       rangeMode: "between" as const,
       justOne: 0,
     };
-    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: false, quarterPreset: "q75" })).toBe(true);
-    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: true, quarterPreset: "q75" })).toBe(false);
-    expect(fracTKeptByDisplay(4.8, { ...base, quarterEnabled: true, quarterPreset: "q75" })).toBe(true);
-    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: true, quarterPreset: "ends" })).toBe(true);
-    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarterPreset: "ends" })).toBe(false);
-    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarterPreset: "middle" })).toBe(true);
-    expect(fracTKeptByDisplay(4.0, { ...base, quarterEnabled: true, quarterPreset: "q0" })).toBe(true);
-    expect(fracTKeptByDisplay(4.25, { ...base, quarterEnabled: true, quarterPreset: "q0" })).toBe(true);
-    expect(fracTKeptByDisplay(4.25, { ...base, quarterEnabled: true, quarterPreset: "q25" })).toBe(true);
-    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarterPreset: "q25" })).toBe(true);
-    expect(fracTKeptByDisplay(4.6, { ...base, quarterEnabled: true, quarterPreset: "q25" })).toBe(false);
-    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarterPreset: "q50" })).toBe(true);
-    expect(fracTKeptByDisplay(4.75, { ...base, quarterEnabled: true, quarterPreset: "q50" })).toBe(true);
-    expect(fracTKeptByDisplay(4.9, { ...base, quarterEnabled: true, quarterPreset: "q50" })).toBe(false);
-    expect(fracTKeptByDisplay(4.3, { ...base, quarterEnabled: true, quarterPreset: "q25q75" })).toBe(true);
-    expect(fracTKeptByDisplay(4.9, { ...base, quarterEnabled: true, quarterPreset: "q25q75" })).toBe(true);
-    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: true, quarterPreset: "q25q75" })).toBe(false);
-    expect(fracTKeptByDisplay(4.6, { ...base, quarterEnabled: true, quarterPreset: "q25q75" })).toBe(false);
-    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: true, quarterPreset: "q0q50" })).toBe(true);
-    expect(fracTKeptByDisplay(4.6, { ...base, quarterEnabled: true, quarterPreset: "q0q50" })).toBe(true);
-    expect(fracTKeptByDisplay(4.3, { ...base, quarterEnabled: true, quarterPreset: "q0q50" })).toBe(false);
-    expect(fracTKeptByDisplay(4.9, { ...base, quarterEnabled: true, quarterPreset: "q0q50" })).toBe(false);
-    expect(fracTKeptByDisplay(4.25, { ...base, quarterEnabled: true, quarterPreset: "q25q75" })).toBe(true);
-    expect(fracTKeptByDisplay(4.25, { ...base, quarterEnabled: true, quarterPreset: "q0q50" })).toBe(true);
-    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarterPreset: "thirdsBetween" })).toBe(true);
-    expect(fracTKeptByDisplay(4.2, { ...base, quarterEnabled: true, quarterPreset: "thirdsBetween" })).toBe(false);
-    expect(fracTKeptByDisplay(4.8, { ...base, quarterEnabled: true, quarterPreset: "thirdsBetween" })).toBe(false);
-    expect(fracTKeptByDisplay(4.2, { ...base, quarterEnabled: true, quarterPreset: "thirdsOutside" })).toBe(true);
-    expect(fracTKeptByDisplay(4.8, { ...base, quarterEnabled: true, quarterPreset: "thirdsOutside" })).toBe(true);
-    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarterPreset: "thirdsOutside" })).toBe(false);
-    expect(parseFracTQuarterPreset("thirdsBetween")).toBe("thirdsBetween");
-    expect(parseFracTQuarterPreset("thirdsOutside")).toBe("thirdsOutside");
+    const q0 = { q0: true, q25: false, q50: false, q75: false };
+    const q25 = { q0: false, q25: true, q50: false, q75: false };
+    const q50 = { q0: false, q25: false, q50: true, q75: false };
+    const q75 = { q0: false, q25: false, q50: false, q75: true };
+    const ends = { q0: true, q25: false, q50: false, q75: true };
+    const middle = { q0: false, q25: true, q50: true, q75: false };
+    const q25q75 = { q0: false, q25: true, q50: false, q75: true };
+    const q0q50 = { q0: true, q25: false, q50: true, q75: false };
+    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: false, quarters: q75 })).toBe(true);
+    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: true, quarters: q75 })).toBe(false);
+    expect(fracTKeptByDisplay(4.8, { ...base, quarterEnabled: true, quarters: q75 })).toBe(true);
+    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: true, quarters: ends })).toBe(true);
+    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarters: ends })).toBe(false);
+    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarters: middle })).toBe(true);
+    expect(fracTKeptByDisplay(4.0, { ...base, quarterEnabled: true, quarters: q0 })).toBe(true);
+    expect(fracTKeptByDisplay(4.25, { ...base, quarterEnabled: true, quarters: q0 })).toBe(true);
+    expect(fracTKeptByDisplay(4.25, { ...base, quarterEnabled: true, quarters: q25 })).toBe(true);
+    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarters: q25 })).toBe(true);
+    expect(fracTKeptByDisplay(4.6, { ...base, quarterEnabled: true, quarters: q25 })).toBe(false);
+    expect(fracTKeptByDisplay(4.5, { ...base, quarterEnabled: true, quarters: q50 })).toBe(true);
+    expect(fracTKeptByDisplay(4.75, { ...base, quarterEnabled: true, quarters: q50 })).toBe(true);
+    expect(fracTKeptByDisplay(4.9, { ...base, quarterEnabled: true, quarters: q50 })).toBe(false);
+    expect(fracTKeptByDisplay(4.3, { ...base, quarterEnabled: true, quarters: q25q75 })).toBe(true);
+    expect(fracTKeptByDisplay(4.9, { ...base, quarterEnabled: true, quarters: q25q75 })).toBe(true);
+    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: true, quarters: q25q75 })).toBe(false);
+    expect(fracTKeptByDisplay(4.6, { ...base, quarterEnabled: true, quarters: q25q75 })).toBe(false);
+    expect(fracTKeptByDisplay(4.1, { ...base, quarterEnabled: true, quarters: q0q50 })).toBe(true);
+    expect(fracTKeptByDisplay(4.6, { ...base, quarterEnabled: true, quarters: q0q50 })).toBe(true);
+    expect(fracTKeptByDisplay(4.3, { ...base, quarterEnabled: true, quarters: q0q50 })).toBe(false);
+    expect(fracTKeptByDisplay(4.9, { ...base, quarterEnabled: true, quarters: q0q50 })).toBe(false);
+    expect(fracTKeptByDisplay(4.25, { ...base, quarterEnabled: true, quarters: q25q75 })).toBe(true);
+    expect(fracTKeptByDisplay(4.25, { ...base, quarterEnabled: true, quarters: q0q50 })).toBe(true);
+    expect(fracTKeptByDisplay(4.4, {
+      ...base,
+      quarterEnabled: true,
+      quarters: { q0: false, q25: false, q50: false, q75: false },
+    })).toBe(false);
+    expect(fracTQuartersFromLegacyPreset("q25q75")).toEqual(q25q75);
+    expect(fracTQuartersFromLegacyPreset("ends")).toEqual(ends);
+    expect(parseFracTQuarters(middle, "ends")).toEqual(middle);
+    expect(parseFracTQuarters(undefined, "q0")).toEqual(q0);
   });
 });
 
@@ -170,7 +180,7 @@ describe("fracTDisplayFilterIsInactive", () => {
       rangeMode: "between",
       justOne: 0,
       quarterEnabled: true,
-      quarterPreset: "q0",
+      quarters: { q0: true, q25: false, q50: false, q75: false },
     })).toBe(false);
     expect(fracTDisplayFilterIsInactive({
       kind: "range",
@@ -191,7 +201,7 @@ describe("scatterFracSlot", () => {
     rangeMode: "between" as const,
     justOne: 0,
     quarterEnabled: true,
-    quarterPreset: "q25" as const,
+    quarters: { q0: false, q25: true, q50: false, q75: false },
   };
 
   it("keeps .25–.50 still and marks .75–1 as the dragged twin", () => {
@@ -202,9 +212,12 @@ describe("scatterFracSlot", () => {
     expect(scatterFracSlot(4.6, q25, true)).toEqual({ keep: false, nudge: false });
   });
 
-  it("ignores the toggle unless the .25–.50 radio is the live band", () => {
+  it("ignores the toggle unless only the .25–.50 box is checked", () => {
     expect(scatterFracSlot(4.8, q25, false)).toEqual({ keep: false, nudge: false });
-    expect(scatterFracSlot(4.8, { ...q25, quarterPreset: "q75" }, true)).toEqual({
+    expect(scatterFracSlot(4.8, {
+      ...q25,
+      quarters: { q0: false, q25: false, q50: false, q75: true },
+    }, true)).toEqual({
       keep: true,
       nudge: false,
     });

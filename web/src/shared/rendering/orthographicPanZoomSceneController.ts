@@ -70,6 +70,12 @@ export class OrthographicPanZoomSceneController implements SceneController {
   private aspectLockTargetZoomY: (() => number) | null = null;
   private panX = 0;
   private panY = 0;
+  /**
+   * World-Y subtracted from the orthographic frustum before it reaches the
+   * GPU. {@link getCameraBounds} adds it back, so axes and saved pan stay in
+   * absolute world coordinates while close-up vertices live near the origin.
+   */
+  private renderOriginY = 0;
   /** `"orbit"` turns unmodified drag into yaw/pitch; Shift-drag still pans. */
   private dragMode: "pan" | "orbit" = "pan";
   private orbitDragListener: ((dx: number, dy: number) => void) | null = null;
@@ -351,14 +357,33 @@ export class OrthographicPanZoomSceneController implements SceneController {
     this.renderRequested = true;
   }
 
-  /** Returns the current orthographic camera bounds in world coordinates. */
+  /**
+   * Orthographic bounds in the unshifted pan frame. The GPU frustum may sit
+   * near the origin while this still reports absolute world Y.
+   */
   public getCameraBounds(): { left: number; right: number; top: number; bottom: number } {
     return {
       left: this.camera.left,
       right: this.camera.right,
-      top: this.camera.top,
-      bottom: this.camera.bottom,
+      top: this.camera.top + this.renderOriginY,
+      bottom: this.camera.bottom + this.renderOriginY,
     };
+  }
+
+  /**
+   * Shift the GPU frustum down by `y` world units without changing
+   * {@link getPanY} or {@link getCameraBounds}. Pass 0 to draw absolute
+   * coordinates again. Close-up zeros use the world Y of their T anchor.
+   */
+  public setRenderOriginY(y: number): void {
+    if (this.renderOriginY === y) return;
+    this.renderOriginY = Number.isFinite(y) ? y : 0;
+    this.updateProjection();
+  }
+
+  /** World Y currently subtracted from the GPU frustum. */
+  public getRenderOriginY(): number {
+    return this.renderOriginY;
   }
 
   /** Returns the current canvas size in CSS pixels. */
@@ -619,6 +644,12 @@ export class OrthographicPanZoomSceneController implements SceneController {
     this.renderRequested = true;
   }
 
+  /** Color behind every layer. */
+  public setBackgroundColor(hex: number): void {
+    this.scene.background = new THREE.Color(hex);
+    this.renderRequested = true;
+  }
+
   /** Frames actually drawn. Idle frames that skip the draw do not count. */
   public getDrawCount(): number {
     return this.drawCount;
@@ -716,8 +747,8 @@ export class OrthographicPanZoomSceneController implements SceneController {
 
     this.camera.left = this.panX - halfW;
     this.camera.right = this.panX + halfW;
-    this.camera.top = this.panY + halfH;
-    this.camera.bottom = this.panY - halfH;
+    this.camera.top = this.panY - this.renderOriginY + halfH;
+    this.camera.bottom = this.panY - this.renderOriginY - halfH;
     this.camera.updateProjectionMatrix();
   }
 

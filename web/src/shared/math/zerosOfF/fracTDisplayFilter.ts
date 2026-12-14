@@ -11,43 +11,28 @@ export type FracTFilterKind = "range" | "justOne";
 export type FracTJustOneDigits = 1 | 2 | 3 | 4;
 
 /**
- * Closed frac(T) bands for the Display radios. "ends" is the two outer
- * quarters together. The pair radios are the two twin-quarter unions.
- * Endpoints belong to every band that names them, so 0.25 is in both
- * 0–.25 and .25–.50.
+ * Which of the four closed {T} quarters are checked. A shared endpoint
+ * belongs to every checked neighbor, so 0.25 is in both 0–.25 and .25–.50.
+ * The boxes start as the old "0–.25 & .75–1" radio.
  */
-export type FracTQuarterPreset =
-  | "ends"
-  | "middle"
-  | "q0"
-  | "q25"
-  | "q50"
-  | "q75"
-  | "q25q75"
-  | "q0q50"
-  | "thirdsBetween"
-  | "thirdsOutside";
+export type FracTQuarterMask = {
+  q0: boolean;
+  q25: boolean;
+  q50: boolean;
+  q75: boolean;
+};
 
-export const FRAC_T_QUARTER_PRESETS: readonly FracTQuarterPreset[] = [
-  "ends",
-  "middle",
-  "q0",
-  "q25",
-  "q50",
-  "q75",
-];
+export const DEFAULT_FRAC_T_QUARTERS: FracTQuarterMask = {
+  q0: true,
+  q25: false,
+  q50: false,
+  q75: true,
+};
 
-/** Second row: the two unions of opposite quarters. */
-export const FRAC_T_QUARTER_PAIR_PRESETS: readonly FracTQuarterPreset[] = [
-  "q25q75",
-  "q0q50",
-];
-
-/** Third row: .333 to .666 between and outside. */
-export const FRAC_T_THIRDS_PRESETS: readonly FracTQuarterPreset[] = [
-  "thirdsBetween",
-  "thirdsOutside",
-];
+/** True when both masks keep the same quarters. */
+export function fracTQuartersEqual(a: FracTQuarterMask, b: FracTQuarterMask): boolean {
+  return a.q0 === b.q0 && a.q25 === b.q25 && a.q50 === b.q50 && a.q75 === b.q75;
+}
 
 export const FRAC_T_JUST_ONE_DIGITS: readonly FracTJustOneDigits[] = [1, 2, 3, 4];
 
@@ -60,11 +45,12 @@ export type FracTDisplayFilter = {
   /** Prefix length for exact-{T}. Missing means 3 (legacy / range modes). */
   justOneDigits?: FracTJustOneDigits;
   /**
-   * When true and kind is "range", the quarter radios replace the slider.
+   * When true and kind is "range", the checked quarters replace the slider.
    * Unset or false leaves the slider and between/outside toggle in charge.
    */
   quarterEnabled?: boolean;
-  quarterPreset?: FracTQuarterPreset;
+  /** Checked quarters. Missing means {@link DEFAULT_FRAC_T_QUARTERS}. */
+  quarters?: FracTQuarterMask;
 };
 
 /**
@@ -123,58 +109,78 @@ export function fracTMatchesJustOne(
 }
 
 /**
- * Accept a saved preset id. Unknown values stay on the first radio.
+ * Map a saved radio id onto the checkboxes that drew the same quarters.
+ * The .333–.666 radios had no quarter equivalent, so those saves land on
+ * the nearest quarter union (middle, or the two ends).
  */
-export function parseFracTQuarterPreset(raw: unknown): FracTQuarterPreset {
-  if (
-    raw === "ends"
-    || raw === "middle"
-    || raw === "q0"
-    || raw === "q25"
-    || raw === "q50"
-    || raw === "q75"
-    || raw === "q25q75"
-    || raw === "q0q50"
-    || raw === "thirdsBetween"
-    || raw === "thirdsOutside"
-  ) {
-    return raw;
+export function fracTQuartersFromLegacyPreset(raw: unknown): FracTQuarterMask {
+  switch (raw) {
+    case "q0":
+      return { q0: true, q25: false, q50: false, q75: false };
+    case "q25":
+      return { q0: false, q25: true, q50: false, q75: false };
+    case "q50":
+      return { q0: false, q25: false, q50: true, q75: false };
+    case "q75":
+      return { q0: false, q25: false, q50: false, q75: true };
+    case "middle":
+    case "thirdsBetween":
+      return { q0: false, q25: true, q50: true, q75: false };
+    case "q25q75":
+      return { q0: false, q25: true, q50: false, q75: true };
+    case "q0q50":
+      return { q0: true, q25: false, q50: true, q75: false };
+    case "ends":
+    case "thirdsOutside":
+      return DEFAULT_FRAC_T_QUARTERS;
+    default:
+      return DEFAULT_FRAC_T_QUARTERS;
   }
-  return "ends";
 }
 
 /**
- * True when frac(T) lies in the selected quarter band. Bands are closed,
- * so a shared endpoint such as 0.25 matches both neighboring radios.
+ * Prefer a saved checkbox object. A missing or partial object falls back
+ * to the radio id from older saves.
  */
-export function fracTMatchesQuarter(t: number, preset: FracTQuarterPreset): boolean {
-  const frac = t - Math.floor(t);
-  switch (preset) {
-    case "ends":
-      return frac <= 0.25 || frac >= 0.75;
-    case "middle":
-      return frac >= 0.25 && frac <= 0.75;
-    case "q0":
-      return frac <= 0.25;
-    case "q25":
-      return frac >= 0.25 && frac <= 0.5;
-    case "q50":
-      return frac >= 0.5 && frac <= 0.75;
-    case "q75":
-      return frac >= 0.75;
-    case "q25q75":
-      return (frac >= 0.25 && frac <= 0.5) || frac >= 0.75;
-    case "q0q50":
-      return frac <= 0.25 || (frac >= 0.5 && frac <= 0.75);
-    case "thirdsBetween":
-      return frac >= 0.333 && frac <= 0.666;
-    case "thirdsOutside":
-      return frac < 0.333 || frac > 0.666;
-    default: {
-      const unreachable: never = preset;
-      return unreachable;
+export function parseFracTQuarters(raw: unknown, legacyPreset: unknown): FracTQuarterMask {
+  if (typeof raw === "object" && raw !== null) {
+    const q0 = Reflect.get(raw, "q0");
+    const q25 = Reflect.get(raw, "q25");
+    const q50 = Reflect.get(raw, "q50");
+    const q75 = Reflect.get(raw, "q75");
+    if (
+      typeof q0 === "boolean"
+      && typeof q25 === "boolean"
+      && typeof q50 === "boolean"
+      && typeof q75 === "boolean"
+    ) {
+      return { q0, q25, q50, q75 };
     }
   }
+  return fracTQuartersFromLegacyPreset(legacyPreset);
+}
+
+/**
+ * True when frac(T) lies in any checked quarter. Bands are closed, so a
+ * shared endpoint such as 0.25 matches both neighboring boxes. No box
+ * checked keeps nothing.
+ */
+export function fracTMatchesQuarters(t: number, mask: FracTQuarterMask): boolean {
+  const frac = t - Math.floor(t);
+  if (mask.q0 && frac <= 0.25) return true;
+  if (mask.q25 && frac >= 0.25 && frac <= 0.5) return true;
+  if (mask.q50 && frac >= 0.5 && frac <= 0.75) return true;
+  if (mask.q75 && frac >= 0.75) return true;
+  return false;
+}
+
+function quartersOf(filter: FracTDisplayFilter): FracTQuarterMask {
+  return filter.quarters ?? DEFAULT_FRAC_T_QUARTERS;
+}
+
+/** True when .25–.50 is the only checked quarter, the old q25 radio. */
+function onlyQ25(mask: FracTQuarterMask): boolean {
+  return mask.q25 && !mask.q0 && !mask.q50 && !mask.q75;
 }
 
 /**
@@ -199,7 +205,7 @@ export function fracTKeptByDisplay(t: number, filter: FracTDisplayFilter): boole
     return fracTMatchesJustOne(t, filter.justOne, filter.justOneDigits ?? 3);
   }
   if (filter.quarterEnabled === true) {
-    return fracTMatchesQuarter(t, filter.quarterPreset ?? "ends");
+    return fracTMatchesQuarters(t, quartersOf(filter));
   }
   return fracTInDisplayRange(t, filter.rangeMin, filter.rangeMax, filter.rangeMode);
 }
@@ -236,7 +242,7 @@ export type ScatterFracSlot = {
 /**
  * Draw-list slot while "drag .75–1" may be on.
  *
- * The toggle only changes the .25–.50 radio: that band stays put, and its
+ * The toggle only changes a lone .25–.50 check: that band stays put, and its
  * twin band .75–1 is drawn as well so a drag can slide it. Every other
  * display setup ignores the toggle and uses {@link fracTKeptByDisplay}.
  */
@@ -248,20 +254,20 @@ export function scatterFracSlot(
   if (!twinDragEngaged(filter, twinDrag)) {
     return { keep: fracTKeptByDisplay(t, filter), nudge: false };
   }
-  const stationary = fracTMatchesQuarter(t, "q25");
-  const twin = fracTMatchesQuarter(t, "q75");
+  const stationary = fracTMatchesQuarters(t, { q0: false, q25: true, q50: false, q75: false });
+  const twin = fracTMatchesQuarters(t, { q0: false, q25: false, q50: false, q75: true });
   return { keep: stationary || twin, nudge: twin && !stationary };
 }
 
 /**
  * True when the twin-drag toggle should show and move the .75–1 band.
- * Requires the range display, "only this band", and the .25–.50 radio.
+ * Requires the range display, "only this band", and only the .25–.50 box.
  */
 export function twinDragEngaged(filter: FracTDisplayFilter, twinDrag: boolean): boolean {
   return twinDrag
     && filter.kind === "range"
     && filter.quarterEnabled === true
-    && (filter.quarterPreset ?? "ends") === "q25";
+    && onlyQ25(quartersOf(filter));
 }
 
 /**
