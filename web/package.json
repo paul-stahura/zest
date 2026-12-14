@@ -11,7 +11,7 @@
     "check-env": "node scripts/check-env.mjs",
     "wip-squash": "node scripts/wip-squash.mjs",
     "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && node scripts/pack-static-data.mjs",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "lint:legacy": "node scripts/lint.mjs",

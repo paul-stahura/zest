@@ -5,6 +5,7 @@
 #@skipCriticalLine: false
 #@samplingInterval: 1
 #@pointSize: 10
+#@hLine: true
 # Data format: real,index  (sigma=0.5, T = spiral index of |zeta|-peaks)
 0.500000000000000,0.80849331835674375
 0.500000000000000,1.2121388654437264

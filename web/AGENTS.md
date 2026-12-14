@@ -24,6 +24,7 @@ like internal tooling. Public publishing follows the repository rules below.
 - Start from the latest public `main` and reconcile compatible app changes while preserving Paul's latest work, Pages routing, and build configuration.
 - Strip Cloud/cluster code, controls, dependencies, infrastructure, and secrets from the public release. Port reviewed static-app changes; do not merge private repository history into the public repository.
 - Publishing private `main` does not update GitHub Pages. Cluster deployment is a separate task requiring an explicit cluster request.
+- The production build losslessly packs static datasets using `scripts/pack-static-data.mjs`; dataset loaders use `fetchStaticData`. Keep the generated site below the Pages 1 GB limit.
 - Before reporting “live,” verify the Pages workflow succeeded, the public app renders, and `/zest/version.json` matches the published revision.
 
 ## Architecture: layers vs workspaces
