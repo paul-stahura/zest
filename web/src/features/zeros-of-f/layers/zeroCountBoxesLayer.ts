@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
+
 /** One per-T-band box and its computed zero count. */
 export interface ZeroCountBox {
   /** Integer T at the bottom edge of this box (box covers [t, t+1]). */
@@ -31,6 +33,7 @@ export class ZeroCountBoxesLayer {
   private sigmaMax = 1;
   private maxCount = 1;
   private wantVisible = false;
+  private sharpAnchor: number | null = null;
 
   public constructor(parent: THREE.Group) {
     this.parent = parent;
@@ -102,6 +105,13 @@ export class ZeroCountBoxesLayer {
     this.rebuildGeometry();
   }
 
+  /** Close view measures box T from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    this.rebuildGeometry();
+  }
+
   /** Update a single box's count (called as each box finishes). */
   public updateBoxCount(index: number, count: number | null, elapsedMs?: number): void {
     const box = this.boxes.find((b) => b.index === index);
@@ -123,8 +133,8 @@ export class ZeroCountBoxesLayer {
     const boxPositions = new Float32Array(n * 8 * 3);
     for (let i = 0; i < n; i++) {
       const b = this.boxes[i]!;
-      const y0 = b.t;
-      const y1 = b.t + 1;
+      const y0 = sharpDataY(b.t, "T", this.sharpAnchor);
+      const y1 = sharpDataY(b.t + 1, "T", this.sharpAnchor);
       const x0 = this.sigmaMin;
       const x1 = this.sigmaMax;
       const o = i * 8 * 3;
@@ -165,7 +175,7 @@ export class ZeroCountBoxesLayer {
     for (let i = 0; i < done.length; i++) {
       const b = done[i]!;
       const cx = x0 + (b.count / denom) * (x1 - x0);
-      const cy = b.t + 0.5;
+      const cy = sharpDataY(b.t + 0.5, "T", this.sharpAnchor);
       linePos[i * 3 + 0] = cx; linePos[i * 3 + 1] = cy; linePos[i * 3 + 2] = 0;
       dotPos[i * 3 + 0]  = cx; dotPos[i * 3 + 1]  = cy; dotPos[i * 3 + 2]  = 0;
     }

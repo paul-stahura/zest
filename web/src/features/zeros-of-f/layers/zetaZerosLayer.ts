@@ -1,8 +1,12 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import * as THREE from "three";
 
+import { inkHex } from "@/features/zeros-of-f/colorTheme";
 import { getCircleSprite } from "@/features/zeros-of-f/layers/scanScatterLayer";
+import type { ZerosColorTheme } from "@/features/zeros-of-f/types";
 import type { HoverPointFn } from "@/shared/math/zerosOfF/zeroHoverPick";
 import { ancestorChainVisible } from "@/shared/rendering/ancestorChainVisible";
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
 
 /**
  * Same `#FF00FF` the critical strip uses for the "Zeta Zeros" point set.
@@ -13,7 +17,7 @@ const ZETA_RING_G = 0;
 const ZETA_RING_B = 1;
 
 /**
- * Same `#ff5252` the critical strip uses for the "Zeta Champions" point set.
+ * Same `#ff5252` the critical strip uses for the "Thick Zeta Champions" point set.
  */
 const CHAMPION_RING_R = 1;
 const CHAMPION_RING_G = 82 / 255;
@@ -28,7 +32,7 @@ type MarkerSource = {
   url: string;
   parse: (text: string) => Float64Array;
   logLabel: string;
-  /** Light horizontal stroke from σ = 0 to σ = 1 at each marker height. */
+  /** Faint horizontal stroke in the ink color from σ = 0 to σ = 1 at each marker height. */
   spanUnitInterval: boolean;
 };
 
@@ -100,6 +104,7 @@ export class ZetaZerosLayer {
   private loadStarted = false;
   private loadedZeros: Float64Array | null = null;
   private yAxisMode: "T" | "fracT" = "T";
+  private sharpAnchor: number | null = null;
 
   public constructor(parent: THREE.Group, source: MarkerSource = ZETA_SOURCE) {
     this.source = source;
@@ -152,6 +157,10 @@ export class ZetaZerosLayer {
     this.material.dispose();
     this.spanGeometry?.dispose();
     this.spanMaterial?.dispose();
+  }
+
+  public setColorTheme(theme: ZerosColorTheme): void {
+    this.spanMaterial?.color.setHex(inkHex(theme));
   }
 
   /** GPU draw count when this overlay is on; 0 when hidden. */
@@ -208,6 +217,13 @@ export class ZetaZerosLayer {
     }
   }
 
+  /** Close view measures marker T from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    if (this.loadedZeros !== null) this.applyZeros(this.loadedZeros);
+  }
+
   /** Update positions when the y-axis mode flips between raw T and fracT. */
   public setYAxisMode(mode: "T" | "fracT"): void {
     if (this.yAxisMode === mode) return;
@@ -218,7 +234,7 @@ export class ZetaZerosLayer {
   private async loadZeros(): Promise<void> {
     try {
       // Ordinates are spiral index T, not Im(s).
-      const resp = await fetch(this.source.url);
+      const resp = await fetchStaticData(this.source.url);
       if (!resp.ok) throw new Error(`HTTP ${String(resp.status)}`);
       const final = this.source.parse(await resp.text());
       this.loadedZeros = final;
@@ -236,7 +252,8 @@ export class ZetaZerosLayer {
     for (let i = 0; i < n; i++) {
       const t = zeros[i]!;
       positions[i * 3 + 0] = SIGMA_HALF;
-      positions[i * 3 + 1] = fracT ? t - Math.floor(t) : t;
+      const absolute = fracT ? t - Math.floor(t) : t;
+      positions[i * 3 + 1] = sharpDataY(absolute, this.yAxisMode, this.sharpAnchor);
       positions[i * 3 + 2] = 0;
     }
     const attr = new THREE.BufferAttribute(positions, 3);

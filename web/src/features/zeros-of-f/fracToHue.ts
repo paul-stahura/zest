@@ -1,3 +1,5 @@
+import type { SpectrumStyle, ZerosColorTheme } from "@/features/zeros-of-f/types";
+
 /**
  * Non-linear no-wrap mapping of `frac(T) ∈ [0, 1]` to HSV hue, ported from the
  * Python reference (`_frac_to_hue` in `~/Documents/Zeros_of_f_of_s/zeros_of_f_v3speed.py`).
@@ -62,9 +64,39 @@ const QUARTER_PRIMARIES: readonly [number, number, number][] = [
 const QUARTER_SECONDARIES: readonly [number, number, number][] = [
   [85 / 255, 85 / 255, 85 / 255],   // Dark grey     (#555555) at 0 / 1
   [1, 140 / 255, 0],                // Vivid orange  (#FF8C00) at 0.25
-  [0, 1, 1],                        // Pure cyan     (#00FFFF) at 0.50
-  [1, 0, 1],                        // Pure magenta  (#FF00FF) at 0.75
+  [1, 0, 1],                        // Pure magenta  (#FF00FF) at 0.50
+  [0, 1, 1],                        // Pure cyan     (#00FFFF) at 0.75
 ];
+
+/**
+ * White-backdrop primaries. Yellow is held at gold because any yellow dark
+ * enough to read on the off-white turns olive.
+ */
+const WHITE_QUARTER_PRIMARIES: readonly [number, number, number][] = [
+  [240 / 255, 20 / 255, 30 / 255],  // Scarlet       (#F0141E)
+  [247 / 255, 166 / 255, 0],        // Gold          (#F7A600)
+  [0, 102 / 255, 1],                // Royal blue    (#0066FF)
+  [0, 177 / 255, 64 / 255],         // Emerald       (#00B140)
+];
+
+/**
+ * White-backdrop secondaries. Each hue lies between its two neighbors' hues,
+ * so the smoothstep blends stay vivid instead of passing through grey.
+ */
+const WHITE_QUARTER_SECONDARIES: readonly [number, number, number][] = [
+  [59 / 255, 63 / 255, 74 / 255],   // Charcoal      (#3B3F4A) at 0 / 1
+  [1, 109 / 255, 0],                // Orange        (#FF6D00) at 0.25
+  [1, 46 / 255, 147 / 255],         // Hot pink      (#FF2E93) at 0.50
+  [0, 174 / 255, 208 / 255],        // Cyan          (#00AED0) at 0.75
+];
+
+const QUARTER_PALETTES: Record<ZerosColorTheme, {
+  primaries: readonly [number, number, number][];
+  secondaries: readonly [number, number, number][];
+}> = {
+  black: { primaries: QUARTER_PRIMARIES, secondaries: QUARTER_SECONDARIES },
+  white: { primaries: WHITE_QUARTER_PRIMARIES, secondaries: WHITE_QUARTER_SECONDARIES },
+};
 
 function smoothstep01(t: number): number {
   const u = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -89,10 +121,12 @@ export function clampSpectrumFeather(feather: number): number {
  * Quarter-band spectrum RGB in `[0, 1]` for `frac ∈ [0, 1]`: four primary colors
  * across the four quarters and four narrow secondary colors at `0/1` (dark grey),
  * `0.25`, `0.50`, and `0.75`, blended with normalized smoothstep weights.
+ * `theme` picks the palette drawn on that backdrop.
  */
 export function quarterSpectrumRgb(
   frac: number,
   feather: number = DEFAULT_SPECTRUM_FEATHER,
+  theme: ZerosColorTheme = "black",
   halfWidth: number = SPECTRUM_SECONDARY_HALF_WIDTH,
 ): [number, number, number] {
   const x = Number.isFinite(frac) ? (((frac % 1) + 1) % 1) : 0;
@@ -106,9 +140,10 @@ export function quarterSpectrumRgb(
   const aL = wL * (1 - 0.5 * wR);
   const aR = wR * (1 - 0.5 * wL);
 
-  const pCol = QUARTER_PRIMARIES[q]!;
-  const lCol = QUARTER_SECONDARIES[q]!;
-  const rCol = QUARTER_SECONDARIES[(q + 1) % 4]!;
+  const { primaries, secondaries } = QUARTER_PALETTES[theme];
+  const pCol = primaries[q]!;
+  const lCol = secondaries[q]!;
+  const rCol = secondaries[(q + 1) % 4]!;
 
   return [
     aP * pCol[0] + aL * lCol[0] + aR * rCol[0],
@@ -121,8 +156,9 @@ export function quarterSpectrumRgb(
 export function quarterSpectrumHex(
   frac: number,
   feather: number = DEFAULT_SPECTRUM_FEATHER,
+  theme: ZerosColorTheme = "black",
 ): number {
-  const [r, g, b] = quarterSpectrumRgb(frac, feather);
+  const [r, g, b] = quarterSpectrumRgb(frac, feather, theme);
   return (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
 }
 
@@ -130,6 +166,142 @@ export function quarterSpectrumHex(
 export function quarterSpectrumCss(
   frac: number,
   feather: number = DEFAULT_SPECTRUM_FEATHER,
+  theme: ZerosColorTheme = "black",
 ): string {
-  return `#${quarterSpectrumHex(frac, feather).toString(16).padStart(6, "0")}`;
+  return `#${quarterSpectrumHex(frac, feather, theme).toString(16).padStart(6, "0")}`;
+}
+
+/**
+ * {@link quarterSpectrumHex} on both backdrops, for curves that hold both
+ * colors and switch when the theme flips.
+ */
+export function quarterSpectrumThemeHex(
+  frac: number,
+  feather: number = DEFAULT_SPECTRUM_FEATHER,
+): Record<ZerosColorTheme, number> {
+  return {
+    black: quarterSpectrumHex(frac, feather, "black"),
+    white: quarterSpectrumHex(frac, feather, "white"),
+  };
+}
+
+type Rgb255 = readonly [number, number, number];
+
+/**
+ * Fade spectrum stops, channels 0–255, sorted by `at` and starting at 0.
+ * Pure blue, red, yellow, and green sit on the quarter marks; a navy dip
+ * leads into red and a sky-blue rise leads back to blue.
+ */
+const FADE_STOPS: readonly { at: number; rgb: Rgb255 }[] = [
+  { at: 0, rgb: [0, 64, 255] },       // Blue      (#0040FF)
+  { at: 0.08, rgb: [15, 9, 129] },    // Navy      (#0F0981)
+  { at: 0.25, rgb: [255, 0, 0] },     // Red       (#FF0000)
+  { at: 0.5, rgb: [255, 255, 0] },    // Yellow    (#FFFF00)
+  { at: 0.75, rgb: [0, 255, 0] },     // Green     (#00FF00)
+  { at: 0.89, rgb: [92, 210, 255] },  // Sky blue  (#5CD2FF)
+];
+
+/** Width from fade stop `k` to the next, the last stop wrapping to the first one period on. */
+function fadeGap(k: number): number {
+  const next = k + 1 < FADE_STOPS.length ? FADE_STOPS[k + 1]!.at : 1 + FADE_STOPS[0]!.at;
+  return next - FADE_STOPS[k]!.at;
+}
+
+/**
+ * Per-channel slope at each fade stop for a periodic monotone cubic (the
+ * PCHIP rule). The slope is zero wherever a channel peaks, bottoms out, or
+ * goes flat, so no channel leaves 0–255 or ripples between two stops.
+ */
+const FADE_SLOPES: readonly Rgb255[] = FADE_STOPS.map((stop, k): Rgb255 => {
+  const n = FADE_STOPS.length;
+  const prev = (k + n - 1) % n;
+  const hBefore = fadeGap(prev);
+  const hAfter = fadeGap(k);
+  const before = FADE_STOPS[prev]!.rgb;
+  const after = FADE_STOPS[(k + 1) % n]!.rgb;
+  const slope = (channel: 0 | 1 | 2): number => {
+    const into = (stop.rgb[channel] - before[channel]) / hBefore;
+    const out = (after[channel] - stop.rgb[channel]) / hAfter;
+    if (into * out <= 0) return 0;
+    const wInto = 2 * hAfter + hBefore;
+    const wOut = hAfter + 2 * hBefore;
+    return (wInto + wOut) / (wInto / into + wOut / out);
+  };
+  return [slope(0), slope(1), slope(2)];
+});
+
+/**
+ * Fade spectrum RGB in `[0, 1]` for `frac`, periodic with period 1: one
+ * smooth gradient through {@link FADE_STOPS}. It has no feather and draws
+ * the same colors on both backdrops.
+ */
+export function fadeSpectrumRgb(frac: number): [number, number, number] {
+  const x = Number.isFinite(frac) ? (((frac % 1) + 1) % 1) : 0;
+  let k = FADE_STOPS.length - 1;
+  while (FADE_STOPS[k]!.at > x) k -= 1;
+  const next = (k + 1) % FADE_STOPS.length;
+  const h = fadeGap(k);
+  const u = (x - FADE_STOPS[k]!.at) / h;
+  const ease = u * u * (3 - 2 * u);
+  const leave = h * u * (1 - u) * (1 - u);
+  const arrive = -h * u * u * (1 - u);
+  const a = FADE_STOPS[k]!.rgb;
+  const b = FADE_STOPS[next]!.rgb;
+  const da = FADE_SLOPES[k]!;
+  const db = FADE_SLOPES[next]!;
+  return [
+    (a[0] + (b[0] - a[0]) * ease + leave * da[0] + arrive * db[0]) / 255,
+    (a[1] + (b[1] - a[1]) * ease + leave * da[1] + arrive * db[1]) / 255,
+    (a[2] + (b[2] - a[2]) * ease + leave * da[2] + arrive * db[2]) / 255,
+  ];
+}
+
+/**
+ * Spectrum RGB in `[0, 1]` that the zeros-of-f marks use for `frac`. Stark
+ * is {@link quarterSpectrumRgb} with `feather` in `theme`'s palette; fade is
+ * {@link fadeSpectrumRgb}, which ignores both.
+ */
+export function spectrumRgb(
+  frac: number,
+  style: SpectrumStyle,
+  feather: number,
+  theme: ZerosColorTheme,
+): [number, number, number] {
+  return style === "fade" ? fadeSpectrumRgb(frac) : quarterSpectrumRgb(frac, feather, theme);
+}
+
+/** Packed `0xRRGGBB` from {@link spectrumRgb}, for `{T}` curves. */
+export function spectrumHex(
+  frac: number,
+  style: SpectrumStyle,
+  feather: number,
+  theme: ZerosColorTheme,
+): number {
+  const [r, g, b] = spectrumRgb(frac, style, feather, theme);
+  return (Math.round(r * 255) << 16) | (Math.round(g * 255) << 8) | Math.round(b * 255);
+}
+
+/** CSS `#rrggbb` from {@link spectrumRgb}, for toolbox labels. */
+export function spectrumCss(
+  frac: number,
+  style: SpectrumStyle,
+  feather: number,
+  theme: ZerosColorTheme,
+): string {
+  return `#${spectrumHex(frac, style, feather, theme).toString(16).padStart(6, "0")}`;
+}
+
+/**
+ * {@link spectrumHex} on both backdrops, for curves that hold both colors
+ * and switch when the theme flips.
+ */
+export function spectrumThemeHex(
+  frac: number,
+  style: SpectrumStyle,
+  feather: number,
+): Record<ZerosColorTheme, number> {
+  return {
+    black: spectrumHex(frac, style, feather, "black"),
+    white: spectrumHex(frac, style, feather, "white"),
+  };
 }

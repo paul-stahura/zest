@@ -373,7 +373,7 @@ export class RemainderWorkspaceLayer implements RemainderMatrixLayer {
         id: "remainder-layer",
         contributorId: "workspace:remainder",
         title: "Remainders",
-        order: 16,
+        order: 3,
         defaultCollapsed: true,
         CustomPanel: this.matrixPanel,
         controls: [

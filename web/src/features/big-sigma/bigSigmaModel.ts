@@ -459,7 +459,7 @@ export class BigSigmaModel implements VisualizationModel {
         justOne: this.display.fracTJustOne,
         justOneDigits: this.display.fracTJustOneDigits,
         quarterEnabled: this.display.fracTQuarterEnabled,
-        quarterPreset: this.display.fracTQuarterPreset,
+        quarters: this.display.fracTQuarters,
       },
     );
   }

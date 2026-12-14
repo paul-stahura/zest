@@ -1,14 +1,16 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import * as THREE from "three";
 
+import { readableHex, readableRgb } from "@/features/zeros-of-f/colorTheme";
 import { getCircleSprite } from "@/features/zeros-of-f/layers/scanScatterLayer";
-import type { ZerosDisplayView } from "@/features/zeros-of-f/types";
+import type { ZerosColorTheme, ZerosDisplayView } from "@/features/zeros-of-f/types";
 import {
   parseScorerZerosCsv,
   type ScorerResonanceZeros,
   type ScorerZeroCounts,
   type ScorerZeros,
 } from "@/shared/io/scorerZerosCsv";
-import { writeHarvestPoint } from "@/shared/math/zerosOfF/displayView";
+import { writeSharpHarvestPoint } from "@/shared/math/zerosOfF/sharpSlice";
 import type { HoverPointFn } from "@/shared/math/zerosOfF/zeroHoverPick";
 import { ancestorChainVisible } from "@/shared/rendering/ancestorChainVisible";
 
@@ -27,7 +29,7 @@ const DOT_OPACITY = 0.5;
  * revalidates with the server instead of reusing an earlier copy.
  */
 async function fetchScorerZeros(): Promise<ScorerZeros> {
-  const response = await fetch(SCORER_ZEROS_URL, { cache: "no-cache" });
+  const response = await fetchStaticData(SCORER_ZEROS_URL, { cache: "no-cache" });
   if (!response.ok) {
     throw new Error(`Scorer zeros HTTP ${String(response.status)}`);
   }
@@ -44,8 +46,10 @@ type Cloud = {
   readonly points: THREE.Points;
   readonly geometry: THREE.BufferGeometry;
   readonly material: THREE.PointsMaterial;
-  /** sRGB components 0..1, reported to the hover readout. */
-  readonly rgb: readonly [number, number, number];
+  /** Dot color on the black backdrop. */
+  readonly color: number;
+  /** sRGB components 0..1 of the painted color, reported to the hover readout. */
+  rgb: readonly [number, number, number];
   zeros: ScorerResonanceZeros;
 };
 
@@ -67,6 +71,7 @@ export class ScorerZerosLayer {
   private loaded = false;
   private disposed = false;
   private yAxisMode: "T" | "fracT" = "T";
+  private sharpAnchor: number | null = null;
   private displayView: ZerosDisplayView = "rangeFracT";
 
   public constructor(parent: THREE.Group, options: ScorerZerosLayerOptions = {}) {
@@ -153,6 +158,13 @@ export class ScorerZerosLayer {
     void this.load();
   }
 
+  /** Close view measures these zeros from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    this.rebuild();
+  }
+
   public setYAxisMode(mode: "T" | "fracT"): void {
     if (this.yAxisMode === mode) return;
     this.yAxisMode = mode;
@@ -163,6 +175,13 @@ export class ScorerZerosLayer {
     if (this.displayView === view) return;
     this.displayView = view;
     this.rebuild();
+  }
+
+  public setColorTheme(theme: ZerosColorTheme): void {
+    for (const cloud of this.clouds) {
+      cloud.material.color.setHex(readableHex(theme, cloud.color));
+      cloud.rgb = readableRgb(theme, cloud.color);
+    }
   }
 
   private async load(): Promise<void> {
@@ -189,7 +208,15 @@ export class ScorerZerosLayer {
       const n = sigma.length;
       const positions = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
-        writeHarvestPoint(positions, i * 3, sigma[i]!, indexT[i]!, this.displayView, this.yAxisMode);
+        writeSharpHarvestPoint(
+          positions,
+          i * 3,
+          sigma[i]!,
+          indexT[i]!,
+          this.sharpAnchor,
+          this.displayView,
+          this.yAxisMode,
+        );
       }
       cloud.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       cloud.geometry.setDrawRange(0, n);
@@ -223,6 +250,7 @@ function makeCloud(color: number): Cloud {
     points,
     geometry,
     material,
+    color,
     rgb,
     zeros: { sigma: new Float64Array(0), indexT: new Float64Array(0) },
   };

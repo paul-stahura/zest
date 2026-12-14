@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
+
 /**
  * Three vertical reference lines spanning the full T range:
  *   - solid pale green at σ = 0
@@ -19,6 +21,8 @@ export class CriticalStripGuidesLayer {
   private readonly midGeometry: THREE.BufferGeometry;
   private readonly midMaterial: THREE.LineBasicMaterial;
   private readonly mid: THREE.LineSegments;
+  private sharpAnchor: number | null = null;
+  private yAxisMode: "T" | "fracT" = "T";
 
   public constructor(parent: THREE.Group) {
     this.parent = parent;
@@ -61,6 +65,13 @@ export class CriticalStripGuidesLayer {
     this.group.visible = visible;
   }
 
+  /** Close view measures guide T from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    this.configureRange(0, 1, 0, 1, this.yAxisMode);
+  }
+
   public configureRange(
     _sigmaMin: number,
     _sigmaMax: number,
@@ -71,8 +82,9 @@ export class CriticalStripGuidesLayer {
     // Lines span the full archive T range so they stay visible while the
     // user pans/zooms — the viewport clamp (in the workspace model) controls
     // what initially shows on screen.
-    const yLo = yAxisMode === "fracT" ? 0 : 0;
-    const yHi = yAxisMode === "fracT" ? 1 : 3000;
+    this.yAxisMode = yAxisMode;
+    const yLo = sharpDataY(0, yAxisMode, this.sharpAnchor);
+    const yHi = sharpDataY(yAxisMode === "fracT" ? 1 : 3000, yAxisMode, this.sharpAnchor);
     const solidPos = this.solidGeometry.getAttribute("position");
     const sa = solidPos.array;
     // σ = 0

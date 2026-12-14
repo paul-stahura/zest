@@ -1,7 +1,8 @@
 import { complex, complexAbs, complexAdd, complexDiv, complexMul, complexSub, type Complex } from "@/shared/math/complex";
-import { calcB1Star, calcHStar, calcMStar, calcRho, calcZetaLogDeriv, chiLogDeriv } from "@/shared/math/b1Star";
+import { calcB1Star, calcB1StarOverFHalf, calcHStar, calcMStar, calcRho, calcZetaLogDeriv, chiLogDeriv } from "@/shared/math/b1Star";
 import { riemannSiegelTheta } from "@/shared/math/riemannSiegelTheta";
-import { eulerMaclaurenZeta } from "@/shared/math/zetaEms";
+import { calcForwardSum, calcRak1 } from "@/shared/math/sumRemainders";
+import { eulerMaclaurenZeta, indexToImag } from "@/shared/math/zetaEms";
 
 describe("chiLogDeriv", () => {
   it("equals −2ϑ′(t) (real, ≈ −log(t/2π)) on the critical line", () => {
@@ -160,5 +161,45 @@ describe("calcMStar", () => {
     expect(Math.abs(
       complexAbs(complexSub(m1Star, b1Star)) - complexAbs(complexSub(m2Star, b1Star)),
     )).toBeLessThan(1e-6);
+  });
+});
+
+describe("calcB1StarOverFHalf", () => {
+  it("equals B₁*(½+it) / (Σ₁ + R₁ak) at a general index", () => {
+    const index = 6.3;
+    const t = indexToImag(index, false);
+    const { b1Star } = calcB1Star(0.5, t);
+    const fHalf = complexAdd(calcForwardSum(0.5, index), calcRak1(0.5, index));
+    const expected = complexDiv(b1Star, fHalf);
+    const actual = calcB1StarOverFHalf(index);
+    expect(Math.abs(actual.re - expected.re)).toBeLessThan(1e-12);
+    expect(Math.abs(actual.im - expected.im)).toBeLessThan(1e-12);
+  });
+
+  it("lands on the positive real axis at a prograde ζ-zero and on the negative real axis at retrograde ζ-zeros", () => {
+    // Prograde ζ-zero γ_124 ≈ 276.4520 (T ≈ 6.13944053)
+    const pro = calcB1StarOverFHalf(6.13944053);
+    expect(pro.re).toBeGreaterThan(0);
+    expect(Math.abs(pro.im)).toBeLessThan(1e-3);
+
+    // Retrograde ζ-zero γ_135 ≈ 294.9654 (T ≈ 6.35774368, enclosed in small oval)
+    const retroLow = calcB1StarOverFHalf(6.35774368);
+    expect(retroLow.re).toBeLessThan(0);
+    expect(Math.abs(retroLow.im)).toBeLessThan(1e-3);
+
+    // High-height retrograde ζ-zeros at T ≈ 3999.5 (t > 10^8, Kuznetsov + Lanczos branch)
+    const retroHighMicro = calcB1StarOverFHalf(3999.500470648173);
+    expect(retroHighMicro.re).toBeLessThan(0);
+    expect(Math.abs(retroHighMicro.im / retroHighMicro.re)).toBeLessThan(1e-4);
+
+    const retroHighWide = calcB1StarOverFHalf(3999.500526862616);
+    expect(retroHighWide.re).toBeLessThan(0);
+    expect(Math.abs(retroHighWide.im)).toBeLessThan(1e-5);
+  });
+
+  it("returns NaN components on non-positive or non-finite index", () => {
+    expect(Number.isNaN(calcB1StarOverFHalf(0).re)).toBe(true);
+    expect(Number.isNaN(calcB1StarOverFHalf(-2).re)).toBe(true);
+    expect(Number.isNaN(calcB1StarOverFHalf(Number.NaN).re)).toBe(true);
   });
 });

@@ -4,7 +4,7 @@ import {
   fracTDisplayFilterIsInactive,
   type FracTFilterKind,
   type FracTJustOneDigits,
-  type FracTQuarterPreset,
+  type FracTQuarterMask,
   type FracTRangeMode,
 } from "@/shared/math/zerosOfF/fracTDisplayFilter";
 
@@ -59,7 +59,7 @@ export type AkZerosFilter = {
   fracTJustOne?: number;
   fracTJustOneDigits?: FracTJustOneDigits;
   fracTQuarterEnabled?: boolean;
-  fracTQuarterPreset?: FracTQuarterPreset;
+  fracTQuarters?: FracTQuarterMask;
 };
 
 /**
@@ -114,7 +114,7 @@ export function selectAkZeros(points: AkZerosPoints, filter: AkZerosFilter): AkZ
     justOne,
     justOneDigits,
     quarterEnabled: filter.fracTQuarterEnabled,
-    quarterPreset: filter.fracTQuarterPreset,
+    quarters: filter.fracTQuarters,
   };
   const fracActive = !fracTDisplayFilterIsInactive(displayFilter);
   const sigmaActive = filter.sigmaBand !== undefined

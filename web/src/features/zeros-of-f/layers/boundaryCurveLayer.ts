@@ -3,15 +3,23 @@ import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 
+import { readableHex } from "@/features/zeros-of-f/colorTheme";
+import type { ZerosColorTheme } from "@/features/zeros-of-f/types";
+
 // Re-exported so existing call sites that import from this layer keep working.
 export { piBoundaryT } from "@/shared/math/zerosOfF/scanFloor";
 import { piBoundaryT } from "@/shared/math/zerosOfF/scanFloor";
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
 
 const SAMPLE_COUNT = 256;
 
 /** Fixed σ span for every envelope polyline, independent of the current zoom. */
 const BOUNDARY_SIGMA_MIN = -1500;
 const BOUNDARY_SIGMA_MAX = 1;
+
+function darkenedOnWhite(color: number): Record<ZerosColorTheme, number> {
+  return { black: color, white: readableHex("white", color) };
+}
 
 /**
  * Renders the π-boundary curve as a single THREE.Line in the data-fit group.
@@ -38,23 +46,47 @@ export class BoundaryCurveLayer {
   private tOfSigma: (sigma: number) => number;
   private wantVisible = false;
   private pointCount = 0;
+  private colors: Readonly<Record<ZerosColorTheme, number>>;
+  private colorTheme: ZerosColorTheme = "black";
+  private readonly sigmaMin: number;
+  private readonly sigmaMax: number;
+  private readonly sampleCount: number;
+  private readonly along: "sigma" | "T" | "sqrtT";
+  /** Absolute samples from the last range. The GPU copy subtracts the close-view anchor. */
+  private absolute: Float32Array | null = null;
+  private sharpAnchor: number | null = null;
+  private yAxisMode: "T" | "fracT" = "T";
 
   /**
    * @param tOfSigma maps σ → boundary T (defaults to the π-boundary). A sample
    *   whose T is non-finite (e.g. the Arias boundary at σ > 0) is skipped, so a
-   *   formula can be domain-restricted.
+   *   formula can be domain-restricted. When `span.along` is `"T"`, this
+   *   function is σ(T) instead, and the polyline is sampled in increasing T
+   *   so a fold in σ stays in order. `along: "sqrtT"` spaces those samples
+   *   evenly in √T, which keeps a wobble of period ∝ √T resolved at small T.
    * @param color line color (default the π-boundary pink-red).
    * @param pixelWidth screen-pixel thickness. WebGL ignores `linewidth` on
    *   THREE.Line, so a width above 1 is drawn as a Line2.
+   * @param span sample interval and count. Omitted curves use σ ∈ [−1500, 1]
+   *   with 256 samples. A curve whose |σ| at the heights on screen is past
+   *   −1500 (the main3 window at T ≈ 400000 sits near σ = −5000 to −9000)
+   *   passes its own span, or the polyline never reaches that view. `along: "T"`
+   *   reads `min` and `max` as an index interval.
    */
   public constructor(
     parent: THREE.Group,
     tOfSigma: (sigma: number) => number = piBoundaryT,
     color = 0xff5577,
     pixelWidth = 1,
+    span?: { min: number; max: number; samples?: number; along?: "sigma" | "T" | "sqrtT" },
   ) {
     this.parent = parent;
     this.tOfSigma = tOfSigma;
+    this.colors = darkenedOnWhite(color);
+    this.sigmaMin = span?.min ?? BOUNDARY_SIGMA_MIN;
+    this.sigmaMax = span?.max ?? BOUNDARY_SIGMA_MAX;
+    this.sampleCount = span?.samples ?? SAMPLE_COUNT;
+    this.along = span?.along ?? "sigma";
     if (pixelWidth > 1) {
       const geometry = new LineGeometry();
       const material = new LineMaterial({ color });
@@ -69,7 +101,7 @@ export class BoundaryCurveLayer {
       line.visible = false;
       this.stroke = { kind: "thick", geometry, material, line };
     } else {
-      const positions = new Float32Array(SAMPLE_COUNT * 3);
+      const positions = new Float32Array(this.sampleCount * 3);
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       geometry.setDrawRange(0, 0);
@@ -97,8 +129,24 @@ export class BoundaryCurveLayer {
     this.tOfSigma = tOfSigma;
   }
 
+  /** Color on the black backdrop. The white backdrop darkens it if it is pale. */
   public setColor(color: number): void {
-    this.stroke.material.color.setHex(color);
+    this.setThemeColors(darkenedOnWhite(color));
+  }
+
+  /** A color for each backdrop, drawn as given, e.g. the two spectrum palettes. */
+  public setThemeColors(colors: Readonly<Record<ZerosColorTheme, number>>): void {
+    this.colors = colors;
+    this.applyColor();
+  }
+
+  public setColorTheme(theme: ZerosColorTheme): void {
+    this.colorTheme = theme;
+    this.applyColor();
+  }
+
+  private applyColor(): void {
+    this.stroke.material.color.setHex(this.colors[this.colorTheme]);
   }
 
   private applyVisibility(): void {
@@ -107,7 +155,7 @@ export class BoundaryCurveLayer {
   }
 
   /**
-   * Re-sample the curve on σ ∈ [−1500, 1]. Viewport arguments are ignored so
+   * Re-sample the curve on its fixed σ span. Viewport arguments are ignored so
    * zoom/fit cannot shorten the polyline.
    */
   public configureRange(
@@ -117,25 +165,64 @@ export class BoundaryCurveLayer {
     _tMax: number,
     yAxisMode: "T" | "fracT" = "T",
   ): void {
-    const sLo = BOUNDARY_SIGMA_MIN;
-    const sHi = BOUNDARY_SIGMA_MAX;
-    const sampled = new Float32Array(SAMPLE_COUNT * 3);
+    const sLo = this.sigmaMin;
+    const sHi = this.sigmaMax;
+    const sampled = new Float32Array(this.sampleCount * 3);
     let drawn = 0;
-    for (let i = 0; i < SAMPLE_COUNT; i++) {
-      const f = i / (SAMPLE_COUNT - 1);
-      const sigma = sLo + f * (sHi - sLo);
-      const t = this.tOfSigma(sigma);
-      if (!Number.isFinite(t)) continue;
-      sampled[drawn * 3 + 0] = sigma;
-      sampled[drawn * 3 + 1] = yAxisMode === "fracT" ? t % 1 : t;
-      sampled[drawn * 3 + 2] = 0;
-      drawn++;
+    // A σ(T) curve folded into {T} connects across every integer wrap. The
+    // braid is a path in T, so leave it undrawn on the fractional axis.
+    const alongIndex = this.along === "T" || this.along === "sqrtT";
+    const skipFrac = alongIndex && yAxisMode === "fracT";
+    if (!skipFrac) {
+      const rootLo = this.along === "sqrtT" ? Math.sqrt(sLo) : 0;
+      const rootHi = this.along === "sqrtT" ? Math.sqrt(sHi) : 0;
+      for (let i = 0; i < this.sampleCount; i++) {
+        const f = i / (this.sampleCount - 1);
+        const root = rootLo + f * (rootHi - rootLo);
+        const at = this.along === "sqrtT" ? root * root : sLo + f * (sHi - sLo);
+        const sampledValue = this.tOfSigma(at);
+        if (!Number.isFinite(sampledValue)) continue;
+        if (alongIndex) {
+          sampled[drawn * 3 + 0] = sampledValue;
+          sampled[drawn * 3 + 1] = at;
+        } else {
+          sampled[drawn * 3 + 0] = at;
+          sampled[drawn * 3 + 1] = yAxisMode === "fracT" ? sampledValue % 1 : sampledValue;
+        }
+        sampled[drawn * 3 + 2] = 0;
+        drawn++;
+      }
     }
     this.pointCount = drawn;
+    this.yAxisMode = yAxisMode;
+    this.absolute = sampled;
+    this.flush();
+  }
+
+  /**
+   * Close view measures curve Y from `anchor` so a strand through high T stays
+   * on the shifted camera. Null restores absolute index T.
+   */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    this.flush();
+  }
+
+  private flush(): void {
+    const sampled = this.absolute;
+    const drawn = this.pointCount;
+    if (sampled === null) return;
+    const shifted = new Float32Array(drawn * 3);
+    for (let i = 0; i < drawn; i++) {
+      shifted[i * 3] = sampled[i * 3] ?? 0;
+      shifted[i * 3 + 1] = sharpDataY(sampled[i * 3 + 1] ?? 0, this.yAxisMode, this.sharpAnchor);
+      shifted[i * 3 + 2] = sampled[i * 3 + 2] ?? 0;
+    }
     if (this.stroke.kind === "thin") {
       const positions = this.stroke.geometry.getAttribute("position");
       const arr = positions.array;
-      for (let i = 0; i < drawn * 3; i++) arr[i] = sampled[i] ?? 0;
+      for (let i = 0; i < drawn * 3; i++) arr[i] = shifted[i] ?? 0;
       this.stroke.geometry.setDrawRange(0, drawn);
       positions.needsUpdate = true;
       // First paint can run while the line is still empty (toggle off). Three.js
@@ -144,7 +231,7 @@ export class BoundaryCurveLayer {
       this.stroke.geometry.computeBoundingSphere();
       this.stroke.geometry.computeBoundingBox();
     } else if (drawn >= 2) {
-      this.stroke.geometry.setPositions(sampled.subarray(0, drawn * 3));
+      this.stroke.geometry.setPositions(shifted.subarray(0, drawn * 3));
       this.stroke.geometry.computeBoundingSphere();
       this.stroke.geometry.computeBoundingBox();
     }

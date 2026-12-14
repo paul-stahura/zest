@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 import { scanFloorT } from "@/shared/math/zerosOfF/scanFloor";
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
 
 const SAMPLE_COUNT = 256;
 
@@ -17,6 +18,14 @@ export class ScanFloorLayer {
   private readonly geometry: THREE.BufferGeometry;
   private readonly material: THREE.LineDashedMaterial;
   private readonly line: THREE.Line;
+  private sharpAnchor: number | null = null;
+  private lastRange: {
+    sigmaMin: number;
+    sigmaMax: number;
+    tMin: number;
+    tMax: number;
+    yAxisMode: "T" | "fracT";
+  } | null = null;
 
   public constructor(parent: THREE.Group) {
     this.parent = parent;
@@ -45,7 +54,17 @@ export class ScanFloorLayer {
     this.line.visible = visible;
   }
 
+  /** Close view measures the floor from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    const range = this.lastRange;
+    if (range === null) return;
+    this.configureRange(range.sigmaMin, range.sigmaMax, range.tMin, range.tMax, range.yAxisMode);
+  }
+
   public configureRange(sigmaMin: number, sigmaMax: number, tMin: number, tMax: number, yAxisMode: "T" | "fracT" = "T"): void {
+    this.lastRange = { sigmaMin, sigmaMax, tMin, tMax, yAxisMode };
     const positions = this.geometry.getAttribute("position");
     const arr = positions.array;
     const sLo = Math.min(sigmaMin, FLOOR_MIN_SIGMA);
@@ -57,7 +76,8 @@ export class ScanFloorLayer {
       const t = scanFloorT(sigma);
       if (t < tMin || t > tMax) continue;
       arr[drawn * 3 + 0] = sigma;
-      arr[drawn * 3 + 1] = yAxisMode === "fracT" ? t % 1 : t;
+      const absolute = yAxisMode === "fracT" ? t % 1 : t;
+      arr[drawn * 3 + 1] = sharpDataY(absolute, yAxisMode, this.sharpAnchor);
       arr[drawn * 3 + 2] = 0;
       drawn++;
     }

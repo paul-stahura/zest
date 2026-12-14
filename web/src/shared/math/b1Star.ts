@@ -10,7 +10,8 @@ import {
   type Complex,
 } from "@/shared/math/complex";
 import { riemannSiegelTheta } from "@/shared/math/riemannSiegelTheta";
-import { eulerMaclaurenZeta } from "@/shared/math/zetaEms";
+import { calcForwardSum, calcRak1 } from "@/shared/math/sumRemainders";
+import { eulerMaclaurenZeta, indexToImag } from "@/shared/math/zetaEms";
 
 const LOG_2PI = Math.log(2 * Math.PI);
 
@@ -212,4 +213,55 @@ export function calcMStar(sigma: number, t: number): MStarSplit {
   const m1Star = complexMul(lambda, b1Star);
   const m2Star = complexAdd(b1Star, complexMul(nu, complexSub(zeta, b1Star)));
   return { zeta, zetaPrime, m1Star, m2Star };
+}
+
+function rotatedCriticalLineF(index: number): { t: number; uf: Complex } {
+  const t = indexToImag(index, false);
+  const fHalf = complexAdd(calcForwardSum(0.5, index), calcRak1(0.5, index));
+  const theta = riemannSiegelTheta(t);
+  const uf = complexMul(complex(Math.cos(theta), Math.sin(theta)), fHalf);
+  return { t, uf };
+}
+
+/**
+ * Critical-line phase-counting ratio B₁*(½ + it) / f(½ + it) at spiral index T
+ * (where t = I(T) and f(s) = Σ₁(⌊T⌋; s) + R_{1,ak}(⌊T⌋; s)).
+ *
+ * Why this ratio matters: its unwrapped argument defines the continuous
+ * critical-line counting curve M*(T) = arg_unw(B₁*(½+it)/f(½+it))/(2π) + ½
+ * for right-half-plane (σ > ½) zeros of Siegel's f(s) (paper eq. (47)).
+ * Because e^{iϑ(t)} B₁*(½+it) and e^{iϑ(t)} f(½+it) share the real part Z(t)/2,
+ * the ratio hits (0, +∞) at every unenclosed prograde critical-line ζ-zero and
+ * crosses (−∞, 0) exclusively at the retrograde (oval-enclosed) ζ-zeros.
+ *
+ * Constraints & high-height handling:
+ * - Requires finite index > 0 (at t₀ ≈ 6.29 where ϑ′(t₀) = 0, χ′/χ = 0).
+ *   Non-positive or non-finite index returns NaN so the scene skips the marker.
+ * - For t ≤ 5000, B₁*(½+it) uses Euler–Maclaurin ζ; for larger heights where
+ *   Euler–Maclaurin's 10⁶-term cap would truncate below t/(2π), it uses the
+ *   ϑ-frame identity (Z(t) − i Z′(t)/ϑ′(t)) / (2 e^{iϑ(t)} f(½+it)) with
+ *   Lanczos ϑ(t) and Kuznetsov's O(T) evaluation of f(½+it).
+ *
+ * @param index - Spiral cutoff index T > 0
+ * @returns Complex value of B₁*(½ + iI(T)) / f(½ + iI(T))
+ */
+export function calcB1StarOverFHalf(index: number): Complex {
+  if (!Number.isFinite(index) || index <= 0) {
+    return complex(Number.NaN, Number.NaN);
+  }
+  const t = indexToImag(index, false);
+  if (t <= 5000) {
+    const fHalf = complexAdd(calcForwardSum(0.5, index), calcRak1(0.5, index));
+    const { b1Star } = calcB1Star(0.5, t);
+    return complexDiv(b1Star, fHalf);
+  }
+  const { uf } = rotatedCriticalLineF(index);
+  const dIdx = 1e-4 / (4 * Math.PI * index);
+  const plus = rotatedCriticalLineF(index + dIdx);
+  const minus = rotatedCriticalLineF(index - dIdx);
+  const zPrime = (2 * (plus.uf.re - minus.uf.re)) / (plus.t - minus.t);
+  const thetaPrime = -0.5 * chiLogDeriv(complex(0.5, t)).re;
+  const num = complex(2 * uf.re, -zPrime / thetaPrime);
+  const den = complex(2 * uf.re, 2 * uf.im);
+  return complexDiv(num, den);
 }

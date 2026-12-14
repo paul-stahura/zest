@@ -1,10 +1,21 @@
 import type { ReactElement } from "react";
 
+import { backdropCss, inkCss, readableCss } from "@/features/zeros-of-f/colorTheme";
+import type { ZerosColorTheme } from "@/features/zeros-of-f/types";
 import { FRAC_T_SLICE_BOUNDARIES } from "@/shared/math/zerosOfF/fracTSliceBoundary";
 import { fracTThousandthsBin } from "@/shared/math/zerosOfF/fracTDisplayFilter";
 
+const CAPTION_COLOR = inkCss(1, "187, 187, 187");
+const PLOT_BACKGROUND = backdropCss(1, "13, 15, 20");
+const TICK_STROKE = inkCss(0.6);
+const A_CAPTION_HEX = 0x9ec1e6;
+const A_CURVE_HEX = 0x7eb8ff;
+const P_HEX = 0xe09aa8;
+const MARKER_HEX = 0xf0c14b;
+
 interface FracTSliceCoeffPanelProps {
   justOne: number;
+  colorTheme: ZerosColorTheme;
 }
 
 const WIDTH = 300;
@@ -53,7 +64,7 @@ function PlotFrame({
         y={TOP}
         width={PLOT_W}
         height={PLOT_H}
-        fill="#0d0f14"
+        style={{ fill: PLOT_BACKGROUND }}
         stroke="#444"
       />
       {yTicks.map((tick) => (
@@ -75,7 +86,7 @@ function PlotFrame({
           x2={xOfFrac(frac)}
           y1={TOP + PLOT_H}
           y2={TOP + PLOT_H + 3}
-          stroke="rgba(255,255,255,0.6)"
+          style={{ stroke: TICK_STROKE }}
           strokeWidth={1}
         />
       ))}
@@ -83,21 +94,23 @@ function PlotFrame({
   );
 }
 
-export function FracTSliceCoeffPanel({ justOne }: FracTSliceCoeffPanelProps): ReactElement {
+export function FracTSliceCoeffPanel({ justOne, colorTheme }: FracTSliceCoeffPanelProps): ReactElement {
   const xs = FRAC_T_SLICE_BOUNDARIES.map((row) => xOfFrac(row.bin / 1000));
   const aPath = polyline(xs, FRAC_T_SLICE_BOUNDARIES.map((row) => yOfLogA(row.a)));
   const pPath = polyline(xs, FRAC_T_SLICE_BOUNDARIES.map((row) => yOfP(row.p)));
   const markerX = xOfFrac(fracTThousandthsBin(justOne) / 1000);
   const row = FRAC_T_SLICE_BOUNDARIES[fracTThousandthsBin(justOne)];
+  const pColor = readableCss(colorTheme, P_HEX);
+  const markerColor = readableCss(colorTheme, MARKER_HEX);
 
   return (
     <div style={{ padding: "4px 0" }}>
-      <div style={{ fontSize: 11, color: "#bbb", paddingBottom: 4 }}>
+      <div style={{ fontSize: 11, color: CAPTION_COLOR, paddingBottom: 4 }}>
         {row === undefined
           ? "—"
           : `{T}=${(fracTThousandthsBin(justOne) / 1000).toFixed(3)} · a=${row.a.toPrecision(3)} · p=${row.p.toFixed(2)}`}
       </div>
-      <div style={{ fontSize: 10, color: "#9ec1e6", paddingBottom: 2 }}>a (log)</div>
+      <div style={{ fontSize: 10, color: readableCss(colorTheme, A_CAPTION_HEX), paddingBottom: 2 }}>a (log)</div>
       <svg width={WIDTH} height={PANEL_H} style={{ display: "block" }}>
         <PlotFrame
           yTicks={[
@@ -106,10 +119,10 @@ export function FracTSliceCoeffPanel({ justOne }: FracTSliceCoeffPanelProps): Re
             { y: yOfLogA(100), label: "100" },
           ]}
         />
-        <path d={aPath} fill="none" stroke="#7eb8ff" strokeWidth={1.1} />
-        <line x1={markerX} x2={markerX} y1={TOP} y2={TOP + PLOT_H} stroke="#f0c14b" strokeWidth={1} />
+        <path d={aPath} fill="none" stroke={readableCss(colorTheme, A_CURVE_HEX)} strokeWidth={1.1} />
+        <line x1={markerX} x2={markerX} y1={TOP} y2={TOP + PLOT_H} stroke={markerColor} strokeWidth={1} />
       </svg>
-      <div style={{ fontSize: 10, color: "#e09aa8", padding: "8px 0 2px" }}>p</div>
+      <div style={{ fontSize: 10, color: pColor, padding: "8px 0 2px" }}>p</div>
       <svg width={WIDTH} height={PANEL_H} style={{ display: "block" }}>
         <PlotFrame
           yTicks={[
@@ -118,8 +131,8 @@ export function FracTSliceCoeffPanel({ justOne }: FracTSliceCoeffPanelProps): Re
             { y: yOfP(2.2), label: "2.2" },
           ]}
         />
-        <path d={pPath} fill="none" stroke="#e09aa8" strokeWidth={1.1} />
-        <line x1={markerX} x2={markerX} y1={TOP} y2={TOP + PLOT_H} stroke="#f0c14b" strokeWidth={1} />
+        <path d={pPath} fill="none" stroke={pColor} strokeWidth={1.1} />
+        <line x1={markerX} x2={markerX} y1={TOP} y2={TOP + PLOT_H} stroke={markerColor} strokeWidth={1} />
       </svg>
       <div style={{ position: "relative", height: 14, fontSize: 9, color: "#888" }}>
         {TICKS.map((frac) => (

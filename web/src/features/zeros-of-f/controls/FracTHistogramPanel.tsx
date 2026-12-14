@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { backdropCss, inkCss } from "@/features/zeros-of-f/colorTheme";
 import type { DataFitTransform } from "@/features/zeros-of-f/layers/dataFitGroup";
 import type { DisplayControlsState } from "@/features/zeros-of-f/types";
 import { fracTKeptByDisplay } from "@/shared/math/zerosOfF/fracTDisplayFilter";
 import type { OrthographicPanZoomSceneController } from "@/shared/rendering/orthographicPanZoomSceneController";
 import type { SceneController, ToolboxContext, VisualizationModel } from "@/shared/visualization/contracts";
+
+const CAPTION_COLOR = inkCss(1, "187, 187, 187");
+const PLOT_BACKGROUND = backdropCss(1, "13, 15, 20");
+const BAR_FILL = inkCss(1, "207, 214, 224");
+const AXIS_STROKE = inkCss(0.4);
+const TICK_STROKE = inkCss(0.6);
 
 interface FracTHistogramPanelProps {
   ctx: ToolboxContext;
@@ -111,7 +118,7 @@ function computeHistogram(
     justOne: display.fracTJustOne,
     justOneDigits: display.fracTJustOneDigits,
     quarterEnabled: display.fracTQuarterEnabled,
-    quarterPreset: display.fracTQuarterPreset,
+    quarters: display.fracTQuarters,
   };
 
   const counts = new Uint32Array(BINS);
@@ -194,7 +201,7 @@ export function FracTHistogramPanel({ ctx }: FracTHistogramPanelProps) {
 
   return (
     <div style={{ padding: "4px 0" }}>
-      <div style={{ fontSize: 11, color: "#bbb", paddingBottom: 4 }}>
+      <div style={{ fontSize: 11, color: CAPTION_COLOR, paddingBottom: 4 }}>
         {result === null
           ? "—"
           : `${String(result.total)} pts in view · σ∈[${result.sigmaRange[0].toFixed(1)}, ${result.sigmaRange[1].toFixed(1)}]`}
@@ -204,7 +211,7 @@ export function FracTHistogramPanel({ ctx }: FracTHistogramPanelProps) {
         height={height}
         viewBox={`0 0 ${String(BINS)} ${String(height)}`}
         preserveAspectRatio="none"
-        style={{ display: "block", border: "1px solid #444", background: "#0d0f14" }}
+        style={{ display: "block", border: "1px solid #444", background: PLOT_BACKGROUND }}
       >
         {Array.from({ length: BINS }, (_, i) => {
           const h = (counts[i]! / yMax) * plotH;
@@ -215,7 +222,7 @@ export function FracTHistogramPanel({ ctx }: FracTHistogramPanelProps) {
               y={plotBottom - h}
               width={0.9}
               height={h}
-              fill="#cfd6e0"
+              style={{ fill: BAR_FILL }}
             />
           );
         })}
@@ -224,7 +231,7 @@ export function FracTHistogramPanel({ ctx }: FracTHistogramPanelProps) {
           x2={BINS}
           y1={plotBottom}
           y2={plotBottom}
-          stroke="rgba(255,255,255,0.4)"
+          style={{ stroke: AXIS_STROKE }}
           strokeWidth={1}
           vectorEffect="non-scaling-stroke"
         />
@@ -235,7 +242,7 @@ export function FracTHistogramPanel({ ctx }: FracTHistogramPanelProps) {
             x2={t.x}
             y1={plotBottom}
             y2={plotBottom + 3}
-            stroke="rgba(255,255,255,0.6)"
+            style={{ stroke: TICK_STROKE }}
             strokeWidth={1}
             vectorEffect="non-scaling-stroke"
           />

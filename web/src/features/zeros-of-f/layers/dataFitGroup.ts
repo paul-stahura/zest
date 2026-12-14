@@ -19,6 +19,8 @@ export interface DataFitTransform {
 export class DataFitGroup {
   public readonly group: THREE.Group;
   private transform: DataFitTransform = { scaleX: 1, scaleY: 1, scaleZ: 1, offsetX: 0, offsetY: 0 };
+  /** Close view: group Y is 0 so a large offset is not added in float32. {@link getTransform} stays logical. */
+  private sharpActive = false;
 
   public constructor() {
     this.group = new THREE.Group();
@@ -39,8 +41,24 @@ export class DataFitGroup {
     const offsetY = -((tMin + tMax) / 2) * scaleY;
     const z = Number.isFinite(scaleZ) && scaleZ > 0 ? scaleZ : 1;
     this.transform = { scaleX, scaleY, scaleZ: z, offsetX, offsetY };
-    this.group.position.set(offsetX, offsetY, 0);
-    this.group.scale.set(scaleX, scaleY, z);
+    this.applyPosition();
+  }
+
+  /**
+   * Close view drops the group's Y translation. Vertices are then stored as
+   * T minus the anchor, and the camera frustum is shifted by the same world
+   * amount, so nothing large is added on the GPU.
+   */
+  public setSharpActive(active: boolean): void {
+    if (this.sharpActive === active) return;
+    this.sharpActive = active;
+    this.applyPosition();
+  }
+
+  private applyPosition(): void {
+    const { scaleX, scaleY, scaleZ, offsetX, offsetY } = this.transform;
+    this.group.position.set(offsetX, this.sharpActive ? 0 : offsetY, 0);
+    this.group.scale.set(scaleX, scaleY, scaleZ);
   }
 
   public getTransform(): DataFitTransform {

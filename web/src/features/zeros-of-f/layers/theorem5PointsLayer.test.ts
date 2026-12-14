@@ -24,4 +24,29 @@ describe("Theorem5PointsLayer", () => {
     expect(group.visible).toBe(false);
     layer.dispose();
   });
+
+  it("draws the gold vivid and the blue darker on the white backdrop", () => {
+    const parent = new THREE.Group();
+    const layer = new Theorem5PointsLayer(parent);
+    const group = parent.children[0];
+    if (!(group instanceof THREE.Group)) throw new Error("expected a group");
+    const lower = group.children[0];
+    const upper = group.children[1];
+    if (
+      !(lower instanceof THREE.Points) || !(lower.material instanceof THREE.PointsMaterial)
+      || !(upper instanceof THREE.Points) || !(upper.material instanceof THREE.PointsMaterial)
+    ) {
+      throw new Error("expected two point clouds");
+    }
+    const lowerMaterial: THREE.PointsMaterial = lower.material;
+    const upperMaterial: THREE.PointsMaterial = upper.material;
+
+    layer.setColorTheme("white");
+    expect(lowerMaterial.color.getHex()).toBe(0xf7a600);
+    expect(upperMaterial.color.getHex()).toBe(0x388eba);
+
+    layer.setColorTheme("black");
+    expect(lowerMaterial.color.getHex()).toBe(0xffd24a);
+    layer.dispose();
+  });
 });

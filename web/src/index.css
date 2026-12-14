@@ -67,7 +67,6 @@ body {
   color: var(--accent);
   opacity: 0.7;
   text-transform: uppercase;
-  margin-right: auto;
 }
 
 .app-nav-link {
@@ -81,6 +80,7 @@ body {
   align-items: center;
   border-bottom: 1px solid transparent;
   transition: color 0.15s, border-color 0.15s;
+  white-space: nowrap;
 }
 
 .app-nav-link:hover {
@@ -92,14 +92,13 @@ body {
   border-bottom-color: var(--accent);
 }
 
-/* Header status pill: LOCAL vs CLUSTER + startup/deploy age. Absolutely centered
-   in the header (out of flow, so the brand stays left and the tabs stay right);
-   dot glows green while the version is < 10 min old. */
+/* Header status pill: LOCAL vs CLUSTER + startup/deploy age. Placed inline
+   right after the "Zest" brand on the left, pushing navigation tabs rightward
+   with margin-right: auto so tabs have maximum horizontal room; dot glows
+   green while the version is < 10 min old. */
 .app-version {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  margin-left: -10px;
+  margin-right: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -142,6 +141,10 @@ body {
 
 .toolbox-section {
   border: 1px solid var(--border);
+}
+
+.toolbox-section-space-before {
+  margin-top: 48px;
 }
 
 .toolbox-section-header {
@@ -208,58 +211,59 @@ body {
   display: block;
 }
 
+/* Zero sets: T ranges in column 1, σ checkboxes in the columns after it.
+   At 10px the widest T range and two "−10000 to −7750" cells just fit the
+   348px dock; narrower, a σ range wraps after "to". */
 .zof-overlay-sets {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 
-.zof-overlay-sets-grid-head,
-.zof-overlay-sets-grid-row {
+.zof-overlay-sets-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
+  column-gap: 6px;
+  row-gap: 5px;
+  align-items: start;
+  font-size: 10px;
+  line-height: 13px;
   color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
-.zof-overlay-sets-grid-head {
-  color: var(--text-dim);
-  font-size: 10px;
-  letter-spacing: 0.02em;
+.zof-overlay-sets-t {
+  grid-column: 1;
+  white-space: nowrap;
 }
 
 .zof-overlay-sets-cell {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
   cursor: pointer;
+}
+
+.zof-overlay-sets-cell input {
+  flex: none;
+  margin: 0;
+}
+
+.zof-overlay-sets-text {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
-.zof-overlay-sets-ak-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--text);
-  cursor: pointer;
-  margin-top: 4px;
-}
-
-.zof-overlay-sets-label {
-  min-width: 0;
-  line-height: 1.25;
+.zof-overlay-sets-label-red {
+  color: red;
 }
 
 .zof-overlay-sets-count {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9px;
+  line-height: 11px;
   color: var(--text-dim);
-  text-align: right;
-  white-space: nowrap;
 }
 
 .toolbox-section-bare .toolbox-section-body {
@@ -692,6 +696,64 @@ input[type="range"].zest-big-sigma-red::-moz-range-thumb {
   justify-content: space-between;
   cursor: pointer;
   gap: 8px;
+}
+
+/* The second term starts in the same column as the first, so its leading +
+   sits under the first line's −. It also runs under the switch: at the normal
+   10px label size the sine term is wider than the space beside the switch.
+   Letter-spacing stays at 0 so that term stays on one line. */
+.zest-toggle-label.zest-toggle-aligned {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  column-gap: 0;
+  row-gap: 0;
+  align-items: center;
+  justify-content: stretch;
+  font-size: 10px;
+  letter-spacing: 0;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+.zest-toggle-aligned > .zest-label-lead {
+  grid-column: 1;
+  grid-row: 1;
+  white-space: nowrap;
+}
+
+.zest-toggle-aligned > .zest-label-term {
+  grid-column: 2;
+  grid-row: 1;
+  white-space: nowrap;
+}
+
+.zest-toggle-aligned > .zest-label-cont {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  white-space: nowrap;
+}
+
+.zest-toggle-aligned > .zest-label-cont2 {
+  grid-column: 2 / -1;
+  grid-row: 3;
+  white-space: nowrap;
+}
+
+.zest-toggle-aligned > .zest-toggle-track {
+  grid-column: 3;
+  grid-row: 1;
+  margin-left: 8px;
+}
+
+/* A boundary's name matches its line only while the row is hovered or the toggle is on. */
+.zest-toggle-label.zest-toggle-active-color:hover,
+.zest-toggle-label.zest-toggle-active-color:has(.zest-toggle-input:checked) {
+  color: var(--toggle-active);
+}
+
+.zest-toggle-label.zest-toggle-active-color:hover .zest-label,
+.zest-toggle-label.zest-toggle-active-color:has(.zest-toggle-input:checked) .zest-label {
+  color: var(--toggle-active);
 }
 
 .zest-toggle-label:hover .zest-label {

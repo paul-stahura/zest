@@ -36,6 +36,18 @@ export const visualizationDefinitions: VisualizationDefinition[] = [
     load: async () => import("@/features/joint-angles/jointAnglesRoute"),
   },
   {
+    id: "dhat-vs-frac-t",
+    title: "d^ vs {T}",
+    routePath: "/dhat-vs-frac-t",
+    load: async () => import("@/features/dhat-vs-frac-t/dhatVsFracTRoute"),
+  },
+  {
+    id: "b1-star-over-f",
+    title: "B₁*/f",
+    routePath: "/b1-star-over-f",
+    load: async () => import("@/features/b1-star-over-f/b1StarOverFRoute"),
+  },
+  {
     id: "zeta-log-deriv",
     title: "ζ′/ζ",
     routePath: "/zeta-log-deriv",

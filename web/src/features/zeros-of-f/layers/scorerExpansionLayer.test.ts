@@ -56,6 +56,20 @@ describe("ScorerExpansionLayer", () => {
     layer.dispose();
   });
 
+  it("redraws the pale dots and their hover color for the white backdrop", () => {
+    const layer = new ScorerExpansionLayer(new THREE.Group());
+    layer.setVisible(true);
+
+    layer.setColorTheme("white");
+
+    const visited = visit(layer);
+    const firstGold = visited[0];
+    expect([firstGold?.r, firstGold?.g, firstGold?.b]).toEqual([0xf7 / 255, 0xa6 / 255, 0]);
+    const lastViolet = visited.at(-1);
+    expect([lastViolet?.r, lastViolet?.g, lastViolet?.b]).toEqual([0xa6 / 255, 0x66 / 255, 0xf1 / 255]);
+    layer.dispose();
+  });
+
   it("stops offering hover points once hidden", () => {
     const layer = new ScorerExpansionLayer(new THREE.Group());
     layer.setVisible(true);

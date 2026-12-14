@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { backdropCss, inkRgb } from "@/features/zeros-of-f/colorTheme";
+import type { ZerosColorTheme } from "@/features/zeros-of-f/types";
 import { formatBigSigmaZeroHover } from "@/shared/math/bigSigmaZerosWindow";
 import {
   ZERO_HOVER_LABEL_GAP_PX,
@@ -158,7 +160,8 @@ export class ZeroHoverMarker {
     label.style.pointerEvents = "none";
     label.style.whiteSpace = "pre";
     label.style.font = "12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace";
-    label.style.textShadow = "0 0 4px #000, 0 1px 2px #000";
+    const halo = backdropCss(1, "0, 0, 0");
+    label.style.textShadow = `0 0 4px ${halo}, 0 1px 2px ${halo}`;
     label.style.transform = "translate(-100%, -50%)";
     label.style.display = "none";
     label.style.zIndex = "2";
@@ -177,10 +180,11 @@ export class ZeroHoverMarker {
 const STRAND_RING_CAP = 4;
 
 /**
- * White open circles on strand neighbors.
+ * Open circles on strand neighbors, white on the black backdrop and
+ * near-black on the white one.
  *
  * The hovered zero and its twin keep their own colored rings. These stay
- * white so the previous and next step on each strand read as the chain,
+ * neutral so the previous and next step on each strand read as the chain,
  * not as another selected zero.
  */
 export class WhiteOpenRings {
@@ -189,6 +193,7 @@ export class WhiteOpenRings {
   private readonly points: THREE.Points;
   private readonly positions: Float32Array;
   private readonly positionAttr: THREE.BufferAttribute;
+  private readonly colorAttr: THREE.BufferAttribute;
 
   public constructor(parent: THREE.Object3D) {
     this.geometry = new THREE.BufferGeometry();
@@ -196,8 +201,9 @@ export class WhiteOpenRings {
     const colors = new Float32Array(STRAND_RING_CAP * 3);
     colors.fill(1);
     this.positionAttr = new THREE.BufferAttribute(this.positions, 3);
+    this.colorAttr = new THREE.BufferAttribute(colors, 3);
     this.geometry.setAttribute("position", this.positionAttr);
-    this.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    this.geometry.setAttribute("color", this.colorAttr);
     this.geometry.setDrawRange(0, 0);
     this.material = new THREE.PointsMaterial({
       vertexColors: true,
@@ -232,6 +238,17 @@ export class WhiteOpenRings {
   public hide(): void {
     this.points.visible = false;
     this.geometry.setDrawRange(0, 0);
+  }
+
+  public setColorTheme(theme: ZerosColorTheme): void {
+    const [r, g, b] = inkRgb(theme);
+    const colors = this.colorAttr.array;
+    for (let i = 0; i < STRAND_RING_CAP; i++) {
+      colors[i * 3] = r;
+      colors[i * 3 + 1] = g;
+      colors[i * 3 + 2] = b;
+    }
+    this.colorAttr.needsUpdate = true;
   }
 
   public dispose(): void {

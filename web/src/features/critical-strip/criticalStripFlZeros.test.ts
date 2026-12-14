@@ -16,7 +16,7 @@ const SOURCE_SIGMA_T: ReadonlyArray<{ sigma: number; t: number }> = [
 describe("zeros of f_L(s) point set", () => {
   it("is in the select-point-sets manifest", () => {
     const entry = CRITICAL_STRIP_MANIFEST.find(m => m.id === "96-fl-zeros");
-    expect(entry?.label).toBe("zeros of f_L(s)");
+    expect(entry?.label).toBe("f_{L}(s)");
   });
 
   it("stores σ and T = imagToIndex(t), ignoring |f|", () => {

@@ -1,11 +1,13 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import * as THREE from "three";
 
+import { inkRgb } from "@/features/zeros-of-f/colorTheme";
 import { getCircleSprite } from "@/features/zeros-of-f/layers/scanScatterLayer";
 import {
   DEFAULT_SPECTRUM_FEATHER,
-  quarterSpectrumRgb,
+  spectrumRgb,
 } from "@/features/zeros-of-f/fracToHue";
-import type { DisplayControlsState } from "@/features/zeros-of-f/types";
+import type { DisplayControlsState, SpectrumStyle, ZerosColorTheme } from "@/features/zeros-of-f/types";
 import {
   parseAkZerosBin,
   selectAkZeros,
@@ -14,8 +16,15 @@ import {
   type AkZerosPoints,
 } from "@/shared/io/akZerosBin";
 import { writeHarvestPoint } from "@/shared/math/zerosOfF/displayView";
+import {
+  sharpWindowsEqual,
+  writeSharpHarvestPoint,
+  type SharpWindow,
+} from "@/shared/math/zerosOfF/sharpSlice";
+import { DEFAULT_FRAC_T_QUARTERS, fracTQuartersEqual, type FracTQuarterMask } from "@/shared/math/zerosOfF/fracTDisplayFilter";
 import { fracT32, fracTGpuBands } from "@/shared/math/zerosOfF/fracTGpuBands";
 import type { HoverPointFn } from "@/shared/math/zerosOfF/zeroHoverPick";
+import { SharpPointSlice } from "@/features/zeros-of-f/layers/sharpPointSlice";
 import { ancestorChainVisible } from "@/shared/rendering/ancestorChainVisible";
 import { FRAC_T_ATTRIBUTE, FracTPointsFilter } from "@/shared/rendering/fracTPointsFilter";
 import type { ZerosDisplayView } from "@/features/zeros-of-f/types";
@@ -24,12 +33,16 @@ type ColorMode = DisplayControlsState["colorMode"];
 
 const AK_ZEROS_URL = `${import.meta.env.BASE_URL}zeros-of-f/ak-zeros.bin`;
 
+type AkZerosLayerOptions = {
+  fetchZeros?: (url: string) => Promise<AkZerosPoints>;
+};
+
 const akZerosByUrl = new Map<string, Promise<AkZerosPoints>>();
 
 function fetchAkZeros(url: string): Promise<AkZerosPoints> {
   const cached = akZerosByUrl.get(url);
   if (cached !== undefined) return cached;
-  const pending = fetch(url).then(async (response) => {
+  const pending = fetchStaticData(url).then(async (response) => {
     if (!response.ok) {
       throw new Error(`AK zeros HTTP ${String(response.status)}`);
     }
@@ -52,10 +65,13 @@ export class AkZerosLayer {
   private loadStarted = false;
   private loaded: AkZerosPoints | null = null;
   private readonly url: string;
+  private readonly fetchZeros: (url: string) => Promise<AkZerosPoints>;
   private yAxisMode: "T" | "fracT" = "T";
   private displayView: ZerosDisplayView = "rangeFracT";
   private colorMode: ColorMode = "spectrum";
+  private spectrumStyle: SpectrumStyle = "stark";
   private spectrumFeather = DEFAULT_SPECTRUM_FEATHER;
+  private colorTheme: ZerosColorTheme = "black";
   private sigmaGreaterThanNeg50 = true;
   private readonly sigmaBand: AkSigmaBand;
   private fracTRangeMin = 0;
@@ -65,21 +81,26 @@ export class AkZerosLayer {
   private fracTJustOne = 0;
   private fracTJustOneDigits: NonNullable<AkZerosFilter["fracTJustOneDigits"]> = 3;
   private fracTQuarterEnabled = false;
-  private fracTQuarterPreset: NonNullable<AkZerosFilter["fracTQuarterPreset"]> = "ends";
+  private fracTQuarters: FracTQuarterMask = { ...DEFAULT_FRAC_T_QUARTERS };
   /** Rows in the GPU buffer after the σ split; frac(T) is filtered in the shader. */
   private drawnSigma: Float64Array = new Float64Array(0);
   private drawnT: Float64Array = new Float64Array(0);
   private drawnFrac = new Float32Array(0);
   private readonly fracFilter: FracTPointsFilter;
+  private readonly slice: SharpPointSlice;
+  /** Close view. Null keeps the absolute-T buffer on screen. */
+  private sharp: SharpWindow | null = null;
   private keptCache = { filterVersion: -1, rows: new Float32Array(0), kept: 0 };
 
   public constructor(
     parent: THREE.Group,
     sigmaBand: AkSigmaBand = "gtNeg50",
     url: string = AK_ZEROS_URL,
+    options: AkZerosLayerOptions = {},
   ) {
     this.sigmaBand = sigmaBand;
     this.url = url;
+    this.fetchZeros = options.fetchZeros ?? fetchAkZeros;
     this.parent = parent;
     this.group = new THREE.Group();
     this.group.visible = false;
@@ -102,9 +123,21 @@ export class AkZerosLayer {
     this.points = new THREE.Points(this.geometry, this.material);
     this.points.frustumCulled = false;
     this.group.add(this.points);
+    this.slice = new SharpPointSlice(this.group, this.material);
+  }
+
+  /**
+   * Draw only the zeros inside `window`, with Y stored as T minus the anchor.
+   * Null restores the full absolute buffer used at wide zoom.
+   */
+  public setSharpWindow(window: SharpWindow | null): void {
+    if (sharpWindowsEqual(this.sharp, window)) return;
+    this.sharp = window;
+    this.syncSlice();
   }
 
   public dispose(): void {
+    this.slice.dispose();
     this.parent.remove(this.group);
     this.geometry.dispose();
     this.material.dispose();
@@ -145,6 +178,10 @@ export class AkZerosLayer {
     if (!(posAttr instanceof THREE.BufferAttribute)) return;
     const positions = posAttr.array;
     const colors = this.colorAttr === null ? null : this.colorAttr.array;
+    if (this.sharp !== null) {
+      this.slice.visit(onPoint, keepLocal, this.fracFilter);
+      return;
+    }
     const fracs = this.drawnFrac;
     const inactive = this.fracFilter.isInactive();
     for (let i = 0; i < n; i++) {
@@ -193,12 +230,26 @@ export class AkZerosLayer {
     if (this.loaded !== null) this.recolor(this.selected().t);
   }
 
+  public setSpectrumStyle(style: SpectrumStyle): void {
+    if (this.spectrumStyle === style) return;
+    this.spectrumStyle = style;
+    if (this.loaded !== null && this.colorMode !== "grayscale") {
+      this.recolor(this.selected().t);
+    }
+  }
+
   public setSpectrumFeather(feather: number): void {
     if (this.spectrumFeather === feather) return;
     this.spectrumFeather = feather;
     if (this.loaded !== null && this.colorMode !== "grayscale") {
       this.recolor(this.selected().t);
     }
+  }
+
+  public setColorTheme(theme: ZerosColorTheme): void {
+    if (this.colorTheme === theme) return;
+    this.colorTheme = theme;
+    if (this.loaded !== null) this.recolor(this.selected().t);
   }
 
   public setSigmaGreaterThanNeg50(on: boolean): void {
@@ -215,7 +266,7 @@ export class AkZerosLayer {
     justOne = 0,
     justOneDigits: NonNullable<AkZerosFilter["fracTJustOneDigits"]> = 3,
     quarterEnabled = false,
-    quarterPreset: NonNullable<AkZerosFilter["fracTQuarterPreset"]> = "ends",
+    quarters: FracTQuarterMask = DEFAULT_FRAC_T_QUARTERS,
   ): void {
     if (
       this.fracTRangeMin === min
@@ -225,7 +276,7 @@ export class AkZerosLayer {
       && this.fracTJustOne === justOne
       && this.fracTJustOneDigits === justOneDigits
       && this.fracTQuarterEnabled === quarterEnabled
-      && this.fracTQuarterPreset === quarterPreset
+      && fracTQuartersEqual(this.fracTQuarters, quarters)
     ) {
       return;
     }
@@ -236,7 +287,7 @@ export class AkZerosLayer {
     this.fracTJustOne = justOne;
     this.fracTJustOneDigits = justOneDigits;
     this.fracTQuarterEnabled = quarterEnabled;
-    this.fracTQuarterPreset = quarterPreset;
+    this.fracTQuarters = { ...quarters };
     this.fracFilter.setBands(fracTGpuBands({
       kind,
       rangeMin: min,
@@ -245,7 +296,7 @@ export class AkZerosLayer {
       justOne,
       justOneDigits,
       quarterEnabled,
-      quarterPreset,
+      quarters,
     }, false));
   }
 
@@ -265,7 +316,7 @@ export class AkZerosLayer {
 
   private async loadZeros(): Promise<void> {
     try {
-      this.loaded = await fetchAkZeros(this.url);
+      this.loaded = await this.fetchZeros(this.url);
       this.rebuild();
     } catch (error) {
       // eslint-disable-next-line no-console
@@ -310,19 +361,66 @@ export class AkZerosLayer {
     const n = tvals.length;
     if (colors.length < n * 3) return;
     const gray = this.colorMode === "grayscale";
+    const theme = this.colorTheme;
+    const [inkR, inkG, inkB] = inkRgb(theme);
     for (let i = 0; i < n; i++) {
       if (gray) {
-        colors[i * 3 + 0] = 1;
-        colors[i * 3 + 1] = 0.85;
-        colors[i * 3 + 2] = 0.2;
+        colors[i * 3 + 0] = inkR;
+        colors[i * 3 + 1] = inkG;
+        colors[i * 3 + 2] = inkB;
         continue;
       }
       const T = tvals[i]!;
-      const [r, g, b] = quarterSpectrumRgb(T - Math.floor(T), this.spectrumFeather);
+      const [r, g, b] = spectrumRgb(T - Math.floor(T), this.spectrumStyle, this.spectrumFeather, theme);
       colors[i * 3 + 0] = r;
       colors[i * 3 + 1] = g;
       colors[i * 3 + 2] = b;
     }
     colorAttr.needsUpdate = true;
+    this.syncSlice();
+  }
+
+  /** Hide the absolute cloud and upload the anchor-relative slice, or the reverse. */
+  private syncSlice(): void {
+    const window = this.sharp;
+    if (window === null) {
+      this.slice.hide();
+      this.points.visible = true;
+      return;
+    }
+    const t = this.drawnT;
+    const n = t.length;
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      const ti = t[i]!;
+      if (ti >= window.tMin && ti <= window.tMax) count += 1;
+    }
+    const buf = this.slice.begin(count);
+    const colors = this.colorAttr === null ? null : this.colorAttr.array;
+    let w = 0;
+    for (let i = 0; i < n; i++) {
+      const ti = t[i]!;
+      if (ti < window.tMin || ti > window.tMax) continue;
+      writeSharpHarvestPoint(
+        buf.positions,
+        w * 3,
+        this.drawnSigma[i]!,
+        ti,
+        window.anchor,
+        this.displayView,
+        this.yAxisMode,
+      );
+      buf.fracs[w] = this.drawnFrac[i]!;
+      buf.sigma[w] = this.drawnSigma[i]!;
+      buf.t[w] = ti;
+      buf.sourceIndex[w] = -1;
+      const c = i * 3;
+      buf.colors[w * 3] = colors === null ? 1 : colors[c]!;
+      buf.colors[w * 3 + 1] = colors === null ? 1 : colors[c + 1]!;
+      buf.colors[w * 3 + 2] = colors === null ? 1 : colors[c + 2]!;
+      w += 1;
+    }
+    this.slice.finish();
+    this.points.visible = false;
   }
 }

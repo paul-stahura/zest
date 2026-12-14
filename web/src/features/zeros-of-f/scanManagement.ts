@@ -1,4 +1,4 @@
-import { quarterSpectrumRgb } from "@/features/zeros-of-f/fracToHue";
+import { spectrumRgb } from "@/features/zeros-of-f/fracToHue";
 import type { DisplayControlsState } from "@/features/zeros-of-f/types";
 import type { ArchivedLine, ArchiveListing, ArchiveThumbnail } from "@/shared/persistence/scanArchive";
 import type { ScanRequest, ScanSummary } from "@/shared/scan/scanBackend";
@@ -64,6 +64,7 @@ function listingFingerprint(entry: Pick<ArchiveListing, "scanId" | "summary" | "
     entry.summary.pointsRecorded,
     entry.summary.linesScanned,
     display.colorMode,
+    display.spectrumStyle,
     display.yAxisMode,
     display.magThresh,
     display.depthLogScale,
@@ -188,7 +189,7 @@ function pointColor(line: ArchivedLine, index: number, display: DisplayControlsS
     const v = Math.round(35 + depthGoodness * 220);
     return `rgb(${String(v)},${String(v)},${String(v)})`;
   }
-  const [r, g, b] = quarterSpectrumRgb(frac, display.spectrumFeather);
+  const [r, g, b] = spectrumRgb(frac, display.spectrumStyle, display.spectrumFeather, "black");
   const v = display.colorMode === "spectrum-depth" ? Math.max(0.25, depthGoodness) : 1;
   return `rgb(${String(Math.round(r * v * 255))},${String(Math.round(g * v * 255))},${String(Math.round(b * v * 255))})`;
 }

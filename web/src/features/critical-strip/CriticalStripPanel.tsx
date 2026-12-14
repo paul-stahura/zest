@@ -68,9 +68,6 @@ export function CriticalStripPanel({ getPosition, onNavigate }: Props) {
           selectedSetIds={state.selectedSetIds}
           loadingIds={state.loadingIds}
           onToggleSet={state.togglePointSet}
-          ariasExclusive={state.ariasExclusive}
-          ariasLoading={state.ariasLoading}
-          onToggleArias={state.toggleAriasExclusive}
         />
 
         {/* Canvas area with axis labels overlay */}
