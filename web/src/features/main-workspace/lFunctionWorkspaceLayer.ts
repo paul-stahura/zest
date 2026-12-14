@@ -291,6 +291,7 @@ export class LFunctionWorkspaceLayer implements LFunctionPanelLayer {
       title: "L Functions",
       order: 12,
       defaultCollapsed: true,
+      spaceBefore: true,
       CustomPanel: this.panel,
     }];
   }

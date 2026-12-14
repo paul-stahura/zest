@@ -5,7 +5,7 @@ import {
   parseZerosDisplayView,
   wrapOrbitYawDeg,
 } from "@/shared/math/zerosOfF/displayView";
-import { parseFracTJustOneDigits, parseFracTQuarterPreset } from "@/shared/math/zerosOfF/fracTDisplayFilter";
+import { parseFracTJustOneDigits, parseFracTQuarters } from "@/shared/math/zerosOfF/fracTDisplayFilter";
 import type { ScanAlgorithm, ScanBackendChoice } from "@/shared/scan/scanBackend";
 import { validate, ValidationError, type Validator } from "@/shared/validation/types";
 import { boolean, number, object, optionalValue, string } from "@/shared/validation/validator";
@@ -121,6 +121,11 @@ function peekOptionalBoolean(data: unknown, key: string): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
 }
 
+function peekQuarterObject(data: unknown): unknown {
+  if (typeof data !== "object" || data === null) return undefined;
+  return Reflect.get(data, "fracTQuarters");
+}
+
 const validDisplay: Validator<ZerosOfFSerializableState["display"]> = (data) => {
   const raw = object(data, () => ({
     showCriticalStripGuides: boolean,
@@ -158,7 +163,6 @@ const validDisplay: Validator<ZerosOfFSerializableState["display"]> = (data) => 
     fracTRangeMax: optionalValue(number),
     fracTRangeMode: optionalValue(string),
     fracTQuarterEnabled: optionalValue(boolean),
-    fracTQuarterPreset: optionalValue(string),
     fracTTwinNudge: optionalValue(boolean),
     fracTFilterKind: optionalValue(string),
     fracTJustOne: optionalValue(number),
@@ -201,7 +205,10 @@ const validDisplay: Validator<ZerosOfFSerializableState["display"]> = (data) => 
   const rawMode = raw.fracTRangeMode;
   const fracTRangeMode: "between" | "outside" = rawMode === "outside" ? "outside" : "between";
   const fracTQuarterEnabled = peekOptionalBoolean(data, "fracTQuarterEnabled") ?? false;
-  const fracTQuarterPreset = parseFracTQuarterPreset(peekOptionalString(data, "fracTQuarterPreset"));
+  const fracTQuarters = parseFracTQuarters(
+    peekQuarterObject(data),
+    peekOptionalString(data, "fracTQuarterPreset"),
+  );
   const fracTTwinNudge = peekOptionalBoolean(data, "fracTTwinNudge") ?? false;
   const fracTFilterKind: "range" | "justOne" =
     raw.fracTFilterKind === "justOne" ? "justOne" : "range";
@@ -229,28 +236,83 @@ const validDisplay: Validator<ZerosOfFSerializableState["display"]> = (data) => 
     showAriasSolo: raw.showAriasSolo ?? false,
     showAriasBoundary: raw.showAriasBoundary ?? false,
     showImagCubeRootBoundary: peekOptionalBoolean(data, "showImagCubeRootBoundary") ?? false,
+    showScorerWindow: peekOptionalBoolean(data, "showScorerWindow") ?? false,
+    showBraidCenter: peekOptionalBoolean(data, "showBraidCenter") ?? false,
+    showLeftStrand: peekOptionalBoolean(data, "showLeftStrand") ?? false,
+    showStrandThreeQuarter: peekOptionalBoolean(data, "showStrandThreeQuarter") ?? false,
     showImagCubeRootSeriesBoundary: peekOptionalBoolean(data, "showImagCubeRootSeriesBoundary") ?? false,
     showTheorem5Boundary: peekOptionalBoolean(data, "showTheorem5Boundary") ?? false,
     showTheorem5Points: peekOptionalBoolean(data, "showTheorem5Points") ?? false,
     showScorerExpansionPoints: peekOptionalBoolean(data, "showScorerExpansionPoints") ?? false,
     showScorerZeros: peekOptionalBoolean(data, "showScorerZeros") ?? false,
+    showAverageRealPart: peekOptionalBoolean(data, "showAverageRealPart") ?? false,
     showPaulsBoundary: raw.showPaulsBoundary ?? false,
     showFracTSliceBoundary: raw.showFracTSliceBoundary ?? false,
     showFracTClosedBoundary: raw.showFracTClosedBoundary ?? false,
     showFracTFourierBoundary: peekOptionalBoolean(data, "showFracTFourierBoundary") ?? false,
     showFracTSmoothApBoundary: peekOptionalBoolean(data, "showFracTSmoothApBoundary") ?? false,
-    showAkZerosSigmaLtNeg50: peekOptionalBoolean(data, "showAkZerosSigmaLtNeg50") ?? false,
     showAkZerosSigmaGtNeg50: peekOptionalBoolean(data, "showAkZerosSigmaGtNeg50") ?? false,
     showAkFsZerosT20k: peekOptionalBoolean(data, "showAkFsZerosT20k") ?? false,
     showAkFsZerosT100k: peekOptionalBoolean(data, "showAkFsZerosT100k") ?? false,
     showAkFsZerosT300k: peekOptionalBoolean(data, "showAkFsZerosT300k") ?? false,
+    showAkFsZerosT12k: peekOptionalBoolean(data, "showAkFsZerosT12k") ?? false,
+    showAkFsZerosT25k: peekOptionalBoolean(data, "showAkFsZerosT25k") ?? false,
+    showAkFsZerosT30k: peekOptionalBoolean(data, "showAkFsZerosT30k") ?? false,
+    showAkFsZerosT35k: peekOptionalBoolean(data, "showAkFsZerosT35k") ?? false,
+    showAkFsZerosT40k: peekOptionalBoolean(data, "showAkFsZerosT40k") ?? false,
+    showAkFsZerosT45k: peekOptionalBoolean(data, "showAkFsZerosT45k") ?? false,
+    showAkFsZerosT150k: peekOptionalBoolean(data, "showAkFsZerosT150k") ?? false,
+    showAkFsZerosT160k: peekOptionalBoolean(data, "showAkFsZerosT160k") ?? false,
+    showAkFsZerosT170k: peekOptionalBoolean(data, "showAkFsZerosT170k") ?? false,
+    showAkFsZerosT180k: peekOptionalBoolean(data, "showAkFsZerosT180k") ?? false,
+    showAkFsZerosT190k: peekOptionalBoolean(data, "showAkFsZerosT190k") ?? false,
+    showAkFsZerosT150kS1000: peekOptionalBoolean(data, "showAkFsZerosT150kS1000") ?? false,
+    showAkFsZerosT155kS1000: peekOptionalBoolean(data, "showAkFsZerosT155kS1000") ?? false,
+    showAkFsZerosT160kS1000: peekOptionalBoolean(data, "showAkFsZerosT160kS1000") ?? false,
+    showAkFsZerosT165kS1000: peekOptionalBoolean(data, "showAkFsZerosT165kS1000") ?? false,
+    showAkFsZerosT170kS1000: peekOptionalBoolean(data, "showAkFsZerosT170kS1000") ?? false,
+    showAkFsZerosT175kS1000: peekOptionalBoolean(data, "showAkFsZerosT175kS1000") ?? false,
+    showAkFsZerosT180kS1000: peekOptionalBoolean(data, "showAkFsZerosT180kS1000") ?? false,
+    showAkFsZerosT185kS1000: peekOptionalBoolean(data, "showAkFsZerosT185kS1000") ?? false,
+    showAkFsZerosT190kS1000: peekOptionalBoolean(data, "showAkFsZerosT190kS1000") ?? false,
+    showAkFsZerosT195kS1000: peekOptionalBoolean(data, "showAkFsZerosT195kS1000") ?? false,
+    showAkFsZerosT420kS3250: peekOptionalBoolean(data, "showAkFsZerosT420kS3250") ?? false,
+    showAkFsZerosT425kS3250: peekOptionalBoolean(data, "showAkFsZerosT425kS3250") ?? false,
+    showAkFsZerosT430kS3250: peekOptionalBoolean(data, "showAkFsZerosT430kS3250") ?? false,
+    showAkFsZerosT435kS3250: peekOptionalBoolean(data, "showAkFsZerosT435kS3250") ?? false,
+    showAkFsZerosT420kS5500: peekOptionalBoolean(data, "showAkFsZerosT420kS5500") ?? false,
+    showAkFsZerosT425kS5500: peekOptionalBoolean(data, "showAkFsZerosT425kS5500") ?? false,
+    showAkFsZerosT430kS5500: peekOptionalBoolean(data, "showAkFsZerosT430kS5500") ?? false,
+    showAkFsZerosT435kS5500: peekOptionalBoolean(data, "showAkFsZerosT435kS5500") ?? false,
+    showAkFsZerosT420kS7750: peekOptionalBoolean(data, "showAkFsZerosT420kS7750") ?? false,
+    showAkFsZerosT425kS7750: peekOptionalBoolean(data, "showAkFsZerosT425kS7750") ?? false,
+    showAkFsZerosT430kS7750: peekOptionalBoolean(data, "showAkFsZerosT430kS7750") ?? false,
+    showAkFsZerosT435kS7750: peekOptionalBoolean(data, "showAkFsZerosT435kS7750") ?? false,
+    showAkFsZerosT420kS10000: peekOptionalBoolean(data, "showAkFsZerosT420kS10000") ?? false,
+    showAkFsZerosT425kS10000: peekOptionalBoolean(data, "showAkFsZerosT425kS10000") ?? false,
+    showAkFsZerosT430kS10000: peekOptionalBoolean(data, "showAkFsZerosT430kS10000") ?? false,
+    showAkFsZerosT435kS10000: peekOptionalBoolean(data, "showAkFsZerosT435kS10000") ?? false,
+    showAkFsZerosT320kS9000: peekOptionalBoolean(data, "showAkFsZerosT320kS9000") ?? false,
+    showAkFsZerosT300kS5000: peekOptionalBoolean(data, "showAkFsZerosT300kS5000") ?? false,
+    showAkFsZerosT300kS3400: peekOptionalBoolean(data, "showAkFsZerosT300kS3400") ?? false,
+    showAkFsZerosT319kS1800: peekOptionalBoolean(data, "showAkFsZerosT319kS1800") ?? false,
+    showAkFsZerosMain5T3950: peekOptionalBoolean(data, "showAkFsZerosMain5T3950") ?? false,
+    showAkFsZerosMain5Redo0: peekOptionalBoolean(data, "showAkFsZerosMain5Redo0") ?? false,
+    showAkFsZerosMain5Redo1: peekOptionalBoolean(data, "showAkFsZerosMain5Redo1") ?? false,
+    showAkFsZerosMain5Redo2: peekOptionalBoolean(data, "showAkFsZerosMain5Redo2") ?? false,
+    showAkFsZerosMain5Redo3: peekOptionalBoolean(data, "showAkFsZerosMain5Redo3") ?? false,
+    showAkFsZerosMain5T45000: peekOptionalBoolean(data, "showAkFsZerosMain5T45000") ?? false,
+    showAkFsZerosT105kS2700: peekOptionalBoolean(data, "showAkFsZerosT105kS2700") ?? false,
+    showAkFsZerosT340kS9000: peekOptionalBoolean(data, "showAkFsZerosT340kS9000") ?? false,
+    showAkFsZerosT360kS9000: peekOptionalBoolean(data, "showAkFsZerosT360kS9000") ?? false,
+    showAkFsZerosT400kS9000: peekOptionalBoolean(data, "showAkFsZerosT400kS9000") ?? false,
+    showAkFsZerosT380kS9000: peekOptionalBoolean(data, "showAkFsZerosT380kS9000") ?? false,
     showSigmaNeg500ToNeg400: raw.showSigmaNeg500ToNeg400 ?? false,
     showMainZeros: peekOptionalBoolean(data, "showMainZeros") ?? true,
-    showAboveCurveZeros: peekOptionalBoolean(data, "showAboveCurveZeros") ?? true,
+    showAboveCurveZeros: peekOptionalBoolean(data, "showAboveCurveZeros") ?? false,
     // Older saves stored this under showZeroHoverInfo, defaulted on. Ignore that key.
     showHoverInfo: peekOptionalBoolean(data, "showHoverInfo") ?? false,
-    showR1akNearStrip: peekOptionalBoolean(data, "showR1akNearStrip") ?? false,
-    showR1akStripTo300: peekOptionalBoolean(data, "showR1akStripTo300") ?? false,
+    showZeroSetCounts: peekOptionalBoolean(data, "showZeroSetCounts") ?? false,
     showReflectedR2ps: raw.showReflectedR2ps ?? false,
     showZetaChampions: raw.showZetaChampions ?? false,
     showT3975To4000SigmaLt0: peekOptionalBoolean(data, "showT3975To4000SigmaLt0") ?? false,
@@ -278,7 +340,7 @@ const validDisplay: Validator<ZerosOfFSerializableState["display"]> = (data) => 
     fracTRangeMax: fHi,
     fracTRangeMode,
     fracTQuarterEnabled,
-    fracTQuarterPreset,
+    fracTQuarters,
     fracTTwinNudge,
     fracTFilterKind: syncedFilterKind,
     fracTJustOne: justOne,
@@ -294,9 +356,12 @@ const validDisplay: Validator<ZerosOfFSerializableState["display"]> = (data) => 
     heatmapTilesT,
     heatmapBrightness,
     colorMode: raw.colorMode === "grayscale" ? "grayscale" : "spectrum",
+    spectrumStyle: peekOptionalString(data, "spectrumStyle") === "fade" ? "fade" : "stark",
     spectrumFeather: clampSpectrumFeather(
       peekOptionalNumber(data, "spectrumFeather") ?? DEFAULT_SPECTRUM_FEATHER,
     ),
+    colorTheme: peekOptionalString(data, "colorTheme") === "white" ? "white" : "black",
+    imaginaryUnits: peekOptionalString(data, "imaginaryUnits") === "t" ? "t" : "T",
     magThresh: Number.MAX_VALUE,
     magThreshMax: Number.MAX_VALUE,
   };

@@ -130,6 +130,8 @@ export function displayChangeNeedsScatterRebuild(
   const appearance =
     layout
     || prev.colorMode !== next.colorMode
+    || prev.colorTheme !== next.colorTheme
+    || prev.spectrumStyle !== next.spectrumStyle
     || prev.spectrumFeather !== next.spectrumFeather
     || prev.magThresh !== next.magThresh
     || prev.depthLogScale !== next.depthLogScale;
@@ -141,7 +143,10 @@ export function displayChangeNeedsScatterRebuild(
     || prev.fracTJustOne !== next.fracTJustOne
     || prev.fracTJustOneDigits !== next.fracTJustOneDigits
     || prev.fracTQuarterEnabled !== next.fracTQuarterEnabled
-    || prev.fracTQuarterPreset !== next.fracTQuarterPreset
+    || prev.fracTQuarters.q0 !== next.fracTQuarters.q0
+    || prev.fracTQuarters.q25 !== next.fracTQuarters.q25
+    || prev.fracTQuarters.q50 !== next.fracTQuarters.q50
+    || prev.fracTQuarters.q75 !== next.fracTQuarters.q75
     || prev.fracTTwinNudge !== next.fracTTwinNudge;
   return { layout, appearance, filter };
 }

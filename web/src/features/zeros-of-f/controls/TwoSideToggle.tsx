@@ -1,3 +1,8 @@
+import { inkCss } from "@/features/zeros-of-f/colorTheme";
+
+const ACTIVE_COLOR = inkCss(1, "221, 221, 221");
+const INACTIVE_COLOR = "#666";
+
 interface TwoSideToggleProps<T extends string> {
   /** Top-level row label (e.g. "fracT toggle"). */
   label: string;
@@ -44,7 +49,7 @@ export function TwoSideToggle<T extends string>({
           gap: 6,
         }}
       >
-        <span style={{ fontSize: 11, color: isRight ? "#666" : "#ddd", fontWeight: isRight ? 400 : 600 }}>
+        <span style={{ fontSize: 11, color: isRight ? INACTIVE_COLOR : ACTIVE_COLOR, fontWeight: isRight ? 400 : 600 }}>
           {leftLabel}
         </span>
         <span className="zest-toggle-track">
@@ -57,7 +62,7 @@ export function TwoSideToggle<T extends string>({
           <span className="zest-toggle-track-bg" />
           <span className="zest-toggle-thumb-dot" />
         </span>
-        <span style={{ fontSize: 11, color: isRight ? "#ddd" : "#666", fontWeight: isRight ? 600 : 400 }}>
+        <span style={{ fontSize: 11, color: isRight ? ACTIVE_COLOR : INACTIVE_COLOR, fontWeight: isRight ? 600 : 400 }}>
           {rightLabel}
         </span>
       </span>

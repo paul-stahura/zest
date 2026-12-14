@@ -1,13 +1,16 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import * as THREE from "three";
 
+import { inkRgb } from "@/features/zeros-of-f/colorTheme";
 import { getCircleSprite } from "@/features/zeros-of-f/layers/scanScatterLayer";
 import {
   DEFAULT_SPECTRUM_FEATHER,
-  quarterSpectrumRgb,
+  spectrumRgb,
 } from "@/features/zeros-of-f/fracToHue";
-import type { DisplayControlsState } from "@/features/zeros-of-f/types";
+import type { DisplayControlsState, SpectrumStyle, ZerosColorTheme } from "@/features/zeros-of-f/types";
 import type { HoverPointFn } from "@/shared/math/zerosOfF/zeroHoverPick";
 import { ancestorChainVisible } from "@/shared/rendering/ancestorChainVisible";
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
 
 type ColorMode = DisplayControlsState["colorMode"];
 
@@ -33,8 +36,11 @@ export class AriasPositiveZerosLayer {
   private loadedSigma: Float64Array | null = null;
   private loadedT: Float64Array | null = null;
   private yAxisMode: "T" | "fracT" = "T";
+  private sharpAnchor: number | null = null;
   private colorMode: ColorMode = "spectrum";
+  private spectrumStyle: SpectrumStyle = "stark";
   private spectrumFeather = DEFAULT_SPECTRUM_FEATHER;
+  private colorTheme: ZerosColorTheme = "black";
 
   public constructor(parent: THREE.Group) {
     this.parent = parent;
@@ -122,6 +128,15 @@ export class AriasPositiveZerosLayer {
     }
   }
 
+  /** Close view measures these zeros from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    if (this.loadedSigma !== null && this.loadedT !== null) {
+      this.applyZeros(this.loadedSigma, this.loadedT);
+    }
+  }
+
   /** Reposition when the y-axis mode flips between raw T and fracT. */
   public setYAxisMode(mode: "T" | "fracT"): void {
     if (this.yAxisMode === mode) return;
@@ -134,11 +149,19 @@ export class AriasPositiveZerosLayer {
   /** Recolor to match the Display accordion's "Color by" setting. Zero
    *  locations carry no magnitude/phase data, so magnitude-driven modes
    *  (depth, r1-mag, phase-r, …) fall back to the frac(T) spectrum; only
-   *  "grayscale" is distinct (white). */
+   *  "grayscale" is distinct (the neutral ink). */
   public setColorMode(mode: ColorMode): void {
     if (this.colorMode === mode) return;
     this.colorMode = mode;
     if (this.loadedT !== null) this.recolor(this.loadedT);
+  }
+
+  public setSpectrumStyle(style: SpectrumStyle): void {
+    if (this.spectrumStyle === style) return;
+    this.spectrumStyle = style;
+    if (this.loadedT !== null && this.colorMode !== "grayscale") {
+      this.recolor(this.loadedT);
+    }
   }
 
   public setSpectrumFeather(feather: number): void {
@@ -149,6 +172,13 @@ export class AriasPositiveZerosLayer {
     }
   }
 
+  /** Recolor for the backdrop: its spectrum palette, and its ink for grayscale. */
+  public setColorTheme(theme: ZerosColorTheme): void {
+    if (this.colorTheme === theme) return;
+    this.colorTheme = theme;
+    if (this.loadedT !== null) this.recolor(this.loadedT);
+  }
+
   private recolor(tvals: Float64Array): void {
     const n = tvals.length;
     const colorAttr = this.colorAttr;
@@ -156,15 +186,16 @@ export class AriasPositiveZerosLayer {
     const colors = colorAttr.array;
     if (colors.length < n * 3) return;
     const gray = this.colorMode === "grayscale";
+    const [inkR, inkG, inkB] = inkRgb(this.colorTheme);
     for (let i = 0; i < n; i++) {
       if (gray) {
-        colors[i * 3 + 0] = 1;
-        colors[i * 3 + 1] = 1;
-        colors[i * 3 + 2] = 1;
+        colors[i * 3 + 0] = inkR;
+        colors[i * 3 + 1] = inkG;
+        colors[i * 3 + 2] = inkB;
       } else {
         const T = tvals[i]!;
         const frac = T - Math.floor(T);
-        const [r, g, b] = quarterSpectrumRgb(frac, this.spectrumFeather);
+        const [r, g, b] = spectrumRgb(frac, this.spectrumStyle, this.spectrumFeather, this.colorTheme);
         colors[i * 3 + 0] = r;
         colors[i * 3 + 1] = g;
         colors[i * 3 + 2] = b;
@@ -175,7 +206,7 @@ export class AriasPositiveZerosLayer {
 
   private async loadZeros(): Promise<void> {
     try {
-      const resp = await fetch(`${import.meta.env.BASE_URL}arias-positive-f-zeros.csv`);
+      const resp = await fetchStaticData(`${import.meta.env.BASE_URL}arias-positive-f-zeros.csv`);
       if (!resp.ok) throw new Error(`HTTP ${String(resp.status)}`);
       const text = await resp.text();
       const lines = text.split(/\r?\n/);
@@ -212,7 +243,8 @@ export class AriasPositiveZerosLayer {
     for (let i = 0; i < n; i++) {
       const T = tvals[i]!;
       positions[i * 3 + 0] = sigma[i]!;
-      positions[i * 3 + 1] = fracT ? T - Math.floor(T) : T;
+      const absolute = fracT ? T - Math.floor(T) : T;
+      positions[i * 3 + 1] = sharpDataY(absolute, this.yAxisMode, this.sharpAnchor);
       positions[i * 3 + 2] = 0;
     }
     const attr = new THREE.BufferAttribute(positions, 3);

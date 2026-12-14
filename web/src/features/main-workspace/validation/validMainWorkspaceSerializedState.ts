@@ -125,6 +125,7 @@ export const validMainWorkspaceSerializedState: Validator<MainWorkspaceSerializa
   const showZetaLogDeriv = optionalBool(data, "showZetaLogDeriv", false);
   const showChiLogDeriv = optionalBool(data, "showChiLogDeriv", false);
   const showHStar = optionalBool(data, "showHStar", false);
+  const showB1StarOverF = optionalBool(data, "showB1StarOverF", false);
   const showAkG0 = optionalBool(data, "showAkG0", false);
   const showAkQ0 = optionalBool(data, "showAkQ0", false);
   const showAkQ1 = optionalBool(data, "showAkQ1", false);
@@ -132,7 +133,8 @@ export const validMainWorkspaceSerializedState: Validator<MainWorkspaceSerializa
   const showAkQ3 = optionalBool(data, "showAkQ3", false);
   const showAkQ4 = optionalBool(data, "showAkQ4", false);
   const showAkSum = optionalBool(data, "showAkSum", false);
-  const colorLinks = optionalNumber(data, "colorLinks", 0);
+  const showSymmetryAxis = optionalBool(data, "showSymmetryAxis", false);
+  const colorLinks = optionalNumber(data, "colorLinks", 1);
 
   // Matrix toggles — optional with defaults (backward-compat with old exports)
   const spiralVisible  = optionalBool(data, "spiralVisible",  true);
@@ -276,6 +278,7 @@ export const validMainWorkspaceSerializedState: Validator<MainWorkspaceSerializa
     showZetaLogDeriv,
     showChiLogDeriv,
     showHStar,
+    showB1StarOverF,
     showAkG0,
     showAkQ0,
     showAkQ1,
@@ -283,6 +286,7 @@ export const validMainWorkspaceSerializedState: Validator<MainWorkspaceSerializa
     showAkQ3,
     showAkQ4,
     showAkSum,
+    showSymmetryAxis,
     colorLinks,
     spiralVisible,
     spiralFirstHalf,

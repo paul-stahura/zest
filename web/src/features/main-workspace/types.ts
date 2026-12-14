@@ -34,6 +34,8 @@ export type MainWorkspaceSerializableState = {
   showChiLogDeriv?: boolean;
   /** Offset segment of B₁* whose critical-line length is h* (optional, default false) */
   showHStar?: boolean;
+  /** Argand point B₁*(½+it)/f(½+it) whose unwrapped phase counts σ > ½ zeros of f(s) (optional, default false) */
+  showB1StarOverF?: boolean;
   /** Argand point G₀ of the AK saddle model (optional, default false) */
   showAkG0?: boolean;
   /** Argand point Q₀ (optional, default false) */
@@ -48,6 +50,8 @@ export type MainWorkspaceSerializableState = {
   showAkQ4?: boolean;
   /** Argand point G₀ + Q₀ + Q₁ + Q₂ (optional, default false) */
   showAkSum?: boolean;
+  /** Dotted world-frame symmetry axis ℝ·i·e^{iψ/2}, ψ = arg χ(s) (optional, default false) */
+  showSymmetryAxis?: boolean;
   /** 0=None, 1=Bisector, 2=Clock Arms, 3=Orbit */
   colorLinks: number;
   // Spiral matrix toggles

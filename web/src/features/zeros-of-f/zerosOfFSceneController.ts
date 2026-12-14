@@ -1,8 +1,9 @@
 import * as THREE from "three";
 
 import { BIG_SIGMA_LINK_CONTROL_COLOR } from "@/features/big-sigma/bigSigmaLinkColor";
-import { DEFAULT_SPECTRUM_FEATHER, quarterSpectrumHex } from "@/features/zeros-of-f/fracToHue";
-import type { ZerosTabViewMode } from "@/features/zeros-of-f/types";
+import { backdropHex, inkHex, readableHex } from "@/features/zeros-of-f/colorTheme";
+import { DEFAULT_SPECTRUM_FEATHER, spectrumHex } from "@/features/zeros-of-f/fracToHue";
+import type { SpectrumStyle, ZerosColorTheme, ZerosTabViewMode } from "@/features/zeros-of-f/types";
 import type { Point2 } from "@/shared/io/types";
 import {
   bigSigmaWorldScale,
@@ -20,9 +21,14 @@ import {
 } from "@/shared/rendering/orthographicPanZoomSceneController";
 import type { RenderSignature } from "@/shared/rendering/renderSignature";
 
-const R1AK_COLOR = 0xffffff;
-const BACKDROP_BG_HEX = 0x0b0d12;
 const BASE_HALF_HEIGHT = 5;
+
+/**
+ * How far the spiral wheel can zoom out. For σ > −1 the chain is drawn at 1:1,
+ * and T^σ is far larger than the old 0.01 floor (visible half-height 500).
+ * 1e-6 is the camera's minimum floor, a visible half-height of 5e6.
+ */
+const SUM_ZOOM_OUT_FLOOR = 1e-6;
 const HOVER_RING_SIZE_PX = 7;
 const CLICK_GUARD_PX = 6;
 /** Cap on EMS "entire" link count so high-T AK zeros (T ~ 320,000) never stall. */
@@ -104,6 +110,7 @@ export type SumSpiralRenderParams = {
   lastLinksOnly: boolean;
   lastLinksCount: number;
   remainder: BigSigmaRemainder;
+  spectrumStyle: SpectrumStyle;
   spectrumFeather: number;
   crosshairNdcX: number;
   crosshairNdcY: number;
@@ -118,6 +125,7 @@ export type SumSpiralRenderParams = {
  */
 export class ZerosOfFSceneController extends OrthographicPanZoomSceneController {
   private viewMode: ZerosTabViewMode = "zeros";
+  private colorTheme: ZerosColorTheme = "black";
   private readonly frozenZerosCamera: THREE.OrthographicCamera;
   private readonly overlayScene = new THREE.Scene();
   private readonly ndcCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
@@ -164,6 +172,7 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
     lastLinksOnly: false,
     lastLinksCount: 2,
     remainder: "ak",
+    spectrumStyle: "stark",
     spectrumFeather: DEFAULT_SPECTRUM_FEATHER,
     crosshairNdcX: 0,
     crosshairNdcY: 0,
@@ -175,6 +184,9 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
   private pointerDownY = 0;
   private sumPickCleanup: (() => void) | null = null;
   private onSumPointerPick: ((cssX: number, cssY: number) => void) | null = null;
+  private onZerosPointerClick: ((cssX: number, cssY: number) => void) | null = null;
+  /** A primary press began on the canvas in `"zeros"` view and is not yet released. */
+  private zerosClickArmed = false;
 
   public constructor() {
     super();
@@ -184,7 +196,7 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
 
     const quadGeom = new THREE.PlaneGeometry(2, 2);
     this.dimmerMat = new THREE.MeshBasicMaterial({
-      color: BACKDROP_BG_HEX,
+      color: backdropHex(this.colorTheme),
       transparent: true,
       opacity: 0.75,
       depthTest: false,
@@ -196,7 +208,7 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
     this.overlayScene.add(this.dimmerMesh);
 
     this.crosshairMat = new THREE.LineBasicMaterial({
-      color: 0xffffff,
+      color: inkHex(this.colorTheme),
       transparent: true,
       opacity: 1,
       depthTest: false,
@@ -273,7 +285,7 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
 
       this.viewMode = "sum";
       super.setAxisLock(null);
-      super.setZoomOutFloor(0.01);
+      super.setZoomOutFloor(SUM_ZOOM_OUT_FLOOR);
       super.setZoomInCeiling(20000, 20000);
       super.setWheelZoomMode("both");
       super.setDragMode("pan");
@@ -341,13 +353,19 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
   /**
    * Orthographic bounds of the zeros plane (frozen while in `"sum"` view).
    */
+  public override setRenderOriginY(y: number): void {
+    super.setRenderOriginY(y);
+    if (this.viewMode === "sum") this.syncFrozenZerosCamera();
+  }
+
   public getZerosCameraBounds(): { left: number; right: number; top: number; bottom: number } {
     if (this.viewMode === "sum") {
+      const origin = this.getRenderOriginY();
       return {
         left: this.frozenZerosCamera.left,
         right: this.frozenZerosCamera.right,
-        top: this.frozenZerosCamera.top,
-        bottom: this.frozenZerosCamera.bottom,
+        top: this.frozenZerosCamera.top + origin,
+        bottom: this.frozenZerosCamera.bottom + origin,
       };
     }
     return this.getCameraBounds();
@@ -391,6 +409,14 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
   }
 
   /**
+   * Primary-button click in `"zeros"` view, in canvas CSS pixels. A press
+   * that moves more than the click guard is a pan and does not fire.
+   */
+  public setOnZerosPointerClick(cb: ((cssX: number, cssY: number) => void) | null): void {
+    this.onZerosPointerClick = cb;
+  }
+
+  /**
    * Update spiral parameters and the projected crosshair position for `"sum"` view.
    */
   public setSumParams(next: SumSpiralRenderParams): void {
@@ -404,11 +430,22 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
       || prev.lastLinksOnly !== next.lastLinksOnly
       || prev.lastLinksCount !== next.lastLinksCount
       || prev.remainder !== next.remainder
+      || prev.spectrumStyle !== next.spectrumStyle
       || prev.spectrumFeather !== next.spectrumFeather;
     this.sumParams = next;
     if (geomChanged) this.sumDirty = true;
     this.updateCrosshairLines();
     if (this.viewMode === "sum") this.requestRender();
+  }
+
+  /** Repaint the backdrop, the sum-view dimmer and crosshair, and the spiral's links for `theme`. */
+  public setColorTheme(theme: ZerosColorTheme): void {
+    if (theme === this.colorTheme) return;
+    this.colorTheme = theme;
+    this.setBackgroundColor(backdropHex(theme));
+    this.dimmerMat.color.setHex(backdropHex(theme));
+    this.crosshairMat.color.setHex(inkHex(theme));
+    this.sumDirty = true;
   }
 
   public showSumHoverRing(cssX: number, cssY: number, r: number, g: number, b: number): void {
@@ -444,6 +481,7 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
     const onDown = (event: PointerEvent): void => {
       this.pointerDownX = event.clientX;
       this.pointerDownY = event.clientY;
+      this.zerosClickArmed = this.viewMode === "zeros" && event.button === 0;
       if (this.viewMode === "sum" && event.shiftKey) {
         canvas.setPointerCapture(event.pointerId);
         const { x, y } = cssCoords(event);
@@ -457,10 +495,18 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
       }
     };
     const onUp = (event: PointerEvent): void => {
-      if (this.viewMode !== "sum" || event.shiftKey) return;
       const dx = event.clientX - this.pointerDownX;
       const dy = event.clientY - this.pointerDownY;
-      if (dx * dx + dy * dy > CLICK_GUARD_PX * CLICK_GUARD_PX) return;
+      const isClick = dx * dx + dy * dy <= CLICK_GUARD_PX * CLICK_GUARD_PX;
+      if (this.viewMode === "zeros") {
+        const armed = this.zerosClickArmed;
+        this.zerosClickArmed = false;
+        if (!armed || !isClick) return;
+        const { x, y } = cssCoords(event);
+        this.onZerosPointerClick?.(x, y);
+        return;
+      }
+      if (event.shiftKey || !isClick) return;
       const { x, y } = cssCoords(event);
       this.onSumPointerPick?.(x, y);
     };
@@ -530,7 +576,7 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
       this.dimmerMesh.visible = dimOpacity < 1;
       this.dimmerMat.opacity = 1 - dimOpacity;
     } else {
-      renderer.setClearColor(BACKDROP_BG_HEX, 1);
+      renderer.setClearColor(backdropHex(this.colorTheme), 1);
       renderer.clear(true, true, false);
       this.dimmerMesh.visible = false;
     }
@@ -552,8 +598,9 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
     const halfW = (BASE_HALF_HEIGHT * aspect) / Math.max(1e-6, this.savedZerosState.zoomX);
     this.frozenZerosCamera.left = this.savedZerosState.panX - halfW;
     this.frozenZerosCamera.right = this.savedZerosState.panX + halfW;
-    this.frozenZerosCamera.top = this.savedZerosState.panY + halfH;
-    this.frozenZerosCamera.bottom = this.savedZerosState.panY - halfH;
+    const origin = this.getRenderOriginY();
+    this.frozenZerosCamera.top = this.savedZerosState.panY - origin + halfH;
+    this.frozenZerosCamera.bottom = this.savedZerosState.panY - origin - halfH;
     this.frozenZerosCamera.far = this.savedZerosState.cameraFar;
     this.frozenZerosCamera.position.set(0, 0, 20);
     this.frozenZerosCamera.lookAt(0, 0, 0);
@@ -600,6 +647,7 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
       lastLinksCount,
       remainder,
       chainFromZero,
+      spectrumStyle,
       spectrumFeather,
     } = this.sumParams;
     const safeExtent: BigSigmaChainExtent =
@@ -616,11 +664,11 @@ export class ZerosOfFSceneController extends OrthographicPanZoomSceneController 
     const fitPts = showR1ak ? [...geom.joints, geom.fApprox] : geom.joints;
     const scale = bigSigmaWorldScale(sigma, pointsMaxRadius(fitPts));
     const linkColor = chainFromZero
-      ? quarterSpectrumHex(index - Math.floor(index), spectrumFeather)
-      : BIG_SIGMA_LINK_CONTROL_COLOR;
+      ? spectrumHex(index - Math.floor(index), spectrumStyle, spectrumFeather, this.colorTheme)
+      : readableHex(this.colorTheme, BIG_SIGMA_LINK_CONTROL_COLOR);
     addPolyline(scalePoints(geom.joints, scale), linkColor, this.sumSpiralGroup);
     if (showR1ak) {
-      addPolyline(scalePoints([geom.sum1, geom.fApprox], scale), R1AK_COLOR, this.sumSpiralGroup);
+      addPolyline(scalePoints([geom.sum1, geom.fApprox], scale), inkHex(this.colorTheme), this.sumSpiralGroup);
     }
   }
 }

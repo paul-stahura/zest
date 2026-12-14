@@ -1,3 +1,4 @@
+import releaseSource from "../../public/release-source.json";
 import { useEffect, useState } from "react";
 
 import { deriveVersionDisplay } from "@/app/versionDisplay";
@@ -21,15 +22,19 @@ export function VersionBadge() {
   }, []);
 
   const d = deriveVersionDisplay(__BUILD_TIME__, now);
+  const releaseLabel = import.meta.env.PROD ? `PAGES · ${releaseSource.sourceGitSha.slice(0, 8)}` : d.label;
+  const releaseTitle = import.meta.env.PROD
+    ? `Published from ${releaseSource.sourceBranch} at ${releaseSource.sourceGitSha}. Built ${__BUILD_TIME__}.`
+    : d.title;
   const dotColor = d.fresh ? "#37d67a" : "var(--text-dim)";
 
   return (
-    <span className="app-version" title={d.title}>
+    <span className="app-version" title={releaseTitle}>
       <span
         className="app-version-dot"
         style={{ background: dotColor, boxShadow: d.fresh ? "0 0 6px #37d67a" : "none" }}
       />
-      <span style={{ color: "var(--text)" }}>{d.label}</span>
+      <span style={{ color: "var(--text)" }}>{releaseLabel}</span>
       <span className="app-version-detail">{d.detail}</span>
     </span>
   );

@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
+
 /**
  * Faint horizontal grid lines at every integer T value within the configured
  * range. Visualises the Σ₁/Σ₂ partial-sum jumps at integer t and the
@@ -16,6 +18,14 @@ export class IntegerTGridLayer {
   /** Cap on number of integer ticks to draw — keeps the GPU buffer bounded
    *  even if someone configures an enormous T window. */
   private static readonly MAX_LINES = 4096;
+  private sharpAnchor: number | null = null;
+  private lastRange: {
+    sigmaMin: number;
+    sigmaMax: number;
+    tMin: number;
+    tMax: number;
+    yAxisMode: "T" | "fracT";
+  } | null = null;
 
   public constructor(parent: THREE.Group) {
     this.parent = parent;
@@ -47,6 +57,15 @@ export class IntegerTGridLayer {
     this.lines.visible = visible;
   }
 
+  /** Close view measures each integer line from `anchor`. Null restores absolute T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    const range = this.lastRange;
+    if (range === null) return;
+    this.configureRange(range.sigmaMin, range.sigmaMax, range.tMin, range.tMax, range.yAxisMode);
+  }
+
   public configureRange(
     sigmaMin: number,
     sigmaMax: number,
@@ -54,6 +73,7 @@ export class IntegerTGridLayer {
     tMax: number,
     yAxisMode: "T" | "fracT" = "T",
   ): void {
+    this.lastRange = { sigmaMin, sigmaMax, tMin, tMax, yAxisMode };
     const positions = this.geometry.getAttribute("position");
     const arr = positions.array;
     let drawn = 0;
@@ -74,8 +94,9 @@ export class IntegerTGridLayer {
       for (let k = kStart; k <= kEnd; k += stride) {
         if (drawn >= IntegerTGridLayer.MAX_LINES) break;
         const idx = drawn * 6;
-        arr[idx + 0] = sigmaMin; arr[idx + 1] = k; arr[idx + 2] = 0;
-        arr[idx + 3] = sigmaMax; arr[idx + 4] = k; arr[idx + 5] = 0;
+        const y = sharpDataY(k, "T", this.sharpAnchor);
+        arr[idx + 0] = sigmaMin; arr[idx + 1] = y; arr[idx + 2] = 0;
+        arr[idx + 3] = sigmaMax; arr[idx + 4] = y; arr[idx + 5] = 0;
         drawn++;
       }
     }

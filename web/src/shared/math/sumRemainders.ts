@@ -1,3 +1,4 @@
+import type { Point2 } from "@/shared/io/types";
 import {
   complex,
   complexMul,
@@ -5,9 +6,11 @@ import {
   complexArg,
   complexDiv,
   complexExp,
+  complexSub,
   type Complex,
 } from "@/shared/math/complex";
-import { indexToImag } from "@/shared/math/zetaEms";
+import { chiPhasePsi } from "@/shared/math/riemannSiegelTheta";
+import { eulerMaclaurenZeta, indexToImag } from "@/shared/math/zetaEms";
 import { i1, i2, rak, chiBrian } from "@/shared/math/zakCalculator";
 
 /**
@@ -133,3 +136,65 @@ export function calcRHalf(real: number, index: number): Complex {
 
 /** Path range values for index sweeps indexed by pathIndex option (0–3). */
 export const PATH_RANGES = [0, 0.01, 0.1, 0.5] as const;
+
+/**
+ * World-frame bisector point B₁(s) = Σ₁(m; s) + d̂₁(T; σ)·M^{−s}, where
+ * m = ⌊T⌋, M = m + 1, and R(s) = d̂₁ M^{−s} + d̂₂ χ(s) M^{s−1} is the unique
+ * decomposition of the remainder along the forward and reverse bisector links.
+ *
+ * Uses M = ⌊T⌋ + 1 uniformly (including exact integer T) and Lanczos chiPhasePsi
+ * so ψ(σ, t) = ψ(1 − σ, t) holds to machine precision without overflow. Returns
+ * null on non-finite inputs or at the parallel-link instants sin(2w + ψ) = 0.
+ */
+export function calcWorldBisectorPoint(
+  sigma: number,
+  index: number,
+  usePolyImag = false,
+): Point2 | null {
+  if (!Number.isFinite(sigma) || !Number.isFinite(index) || index < 0) return null;
+  const t = indexToImag(index, usePolyImag);
+  const m = Math.floor(index);
+  const M = m + 1;
+
+  let sum1Re = 0;
+  let sum1Im = 0;
+  for (let n = 1; n <= m; n += 1) {
+    const angle = t * Math.log(n);
+    const denom = Math.pow(n, sigma);
+    sum1Re += Math.cos(angle) / denom;
+    sum1Im -= Math.sin(angle) / denom;
+  }
+
+  let rem: Complex;
+  if (!usePolyImag) {
+    rem = rak(sigma, index);
+  } else {
+    const s = complex(sigma, t);
+    const zeta = eulerMaclaurenZeta(s);
+    const chi = chiBrian(s);
+    let rawInvRe = 0;
+    let rawInvIm = 0;
+    for (let n = 1; n <= m; n += 1) {
+      const angle = t * Math.log(n);
+      const r = Math.pow(n, sigma - 1);
+      rawInvRe += r * Math.cos(angle);
+      rawInvIm += r * Math.sin(angle);
+    }
+    const sum2 = complexMul(chi, complex(rawInvRe, rawInvIm));
+    rem = complexSub(complexSub(zeta, complex(sum1Re, sum1Im)), sum2);
+  }
+  if (!Number.isFinite(rem.re) || !Number.isFinite(rem.im)) return null;
+
+  const w = t * Math.log(M);
+  const psi = chiPhasePsi(sigma, t);
+  const den = Math.sin(2 * w + psi);
+  if (Math.abs(den) < 1e-12) return null;
+
+  const magR = Math.hypot(rem.re, rem.im);
+  const argR = Math.atan2(rem.im, rem.re);
+  const scale = (magR * Math.sin(w - argR + psi)) / den;
+  const bx = sum1Re + scale * Math.cos(-w);
+  const by = sum1Im + scale * Math.sin(-w);
+  if (!Number.isFinite(bx) || !Number.isFinite(by)) return null;
+  return { x: bx, y: by };
+}

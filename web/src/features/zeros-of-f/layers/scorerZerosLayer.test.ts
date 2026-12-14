@@ -113,6 +113,21 @@ describe("ScorerZerosLayer", () => {
     layer.dispose();
   });
 
+  it("reports the white backdrop's gold and blue to hover", async () => {
+    const layer = new ScorerZerosLayer(new THREE.Group(), { loadZeros: () => Promise.resolve(sampleZeros()) });
+    layer.setVisible(true);
+    await vi.waitFor(() => {
+      expect(layer.acceptsHover()).toBe(true);
+    });
+
+    layer.setColorTheme("white");
+
+    const visited = visit(layer);
+    expect(visited[0]?.r).toBe(0xf7 / 255);
+    expect(visited[2]?.b).toBe(0xba / 255);
+    layer.dispose();
+  });
+
   it("stops offering hover points once hidden", async () => {
     const layer = new ScorerZerosLayer(new THREE.Group(), { loadZeros: () => Promise.resolve(sampleZeros()) });
     layer.setVisible(true);

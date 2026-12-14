@@ -1,21 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 
+import { inkCss } from "@/features/zeros-of-f/colorTheme";
+import { imaginaryTickLabels } from "@/features/zeros-of-f/imaginaryTickLabels";
 import type { ZerosOfFSceneController } from "@/features/zeros-of-f/zerosOfFSceneController";
 import type { DataFitTransform } from "@/features/zeros-of-f/layers/dataFitGroup";
-import type { ZerosDisplayView, ZerosTabViewMode } from "@/features/zeros-of-f/types";
+import type { ImaginaryUnits, ZerosDisplayView, ZerosTabViewMode } from "@/features/zeros-of-f/types";
+import { zeroCountCaption } from "@/features/zeros-of-f/zeroSetCountPlacement";
+
+// Inline styles rather than SVG fill / stroke attributes, which do not reliably resolve var().
+const TICK_STROKE = inkCss(0.6);
+const TICK_LABEL_FILL = inkCss(0.85);
+const AXIS_NAME_FILL = inkCss(0.95);
+const HINT_FILL = inkCss(0.45);
+const ZERO_COUNT_FILL = inkCss(0.7);
 
 interface AxesOverlayProps {
   controller: ZerosOfFSceneController;
   getTransform: () => DataFitTransform;
   getYAxisMode: () => "T" | "fracT";
+  /** Units of the raw-T labels. frac(T) has no t and ignores them. */
+  getImaginaryUnits: () => ImaginaryUnits;
   getDisplayView: () => ZerosDisplayView;
   getDisplayedZeroCount: () => number;
+  /** Zeros in all Zero-sets regions, or null when the harvest has no Zero sets. */
+  getZeroSetTotal: () => number | null;
   getTabViewMode: () => ZerosTabViewMode;
 }
 
 interface Tick {
   /** Pixel position along the relevant axis. */
   px: number;
+  /** Data value at the tick: σ, T or frac T. */
+  value: number;
   /** Label text. */
   label: string;
 }
@@ -27,7 +43,7 @@ interface Snapshot {
   yTicks: Tick[];
   yLabel: string;
   displayView: ZerosDisplayView;
-  displayedZeroCount: number;
+  zeroCountText: string;
   tabViewMode: ZerosTabViewMode;
 }
 
@@ -64,14 +80,28 @@ function buildTicks(
   const span = Math.abs(dataMax - dataMin);
   const desired = Math.max(2, Math.round(axisLengthPx / TARGET_TICK_PX));
   const step = niceStep(span, desired);
-  const start = Math.ceil(dataMin / step) * step;
   const ticks: Tick[] = [];
-  for (let v = start; v <= dataMax + 1e-9; v += step) {
+  // Whole multiples of the step rather than a running sum, so the tick at 0 is 0
+  // and not a rounding residue such as 5.6e-17, which t = I(T) would label 0.084.
+  for (let k = Math.ceil(dataMin / step); k * step <= dataMax + 1e-9; k++) {
+    const v = k * step;
     const offset = (v - dataMin) * pxPerData;
     const px = flipY ? pxOrigin - offset : pxOrigin + offset;
-    ticks.push({ px, label: formatTick(v, step) });
+    ticks.push({ px, value: v, label: formatTick(v, step) });
   }
   return ticks;
+}
+
+/** The Y ticks relabeled in t = I(T). T below 0 has no t, so those ticks are dropped. */
+function inImaginaryUnits(ticks: Tick[]): Tick[] {
+  const kept = ticks.filter((tick) => tick.value >= 0);
+  const labels = imaginaryTickLabels(kept.map((tick) => tick.value));
+  return kept.map((tick, i) => ({ ...tick, label: labels[i] ?? "" }));
+}
+
+function yAxisName(mode: "T" | "fracT", units: ImaginaryUnits): string {
+  if (mode === "fracT") return "frac T";
+  return units;
 }
 
 /**
@@ -94,8 +124,10 @@ export function AxesOverlay({
   controller,
   getTransform,
   getYAxisMode,
+  getImaginaryUnits,
   getDisplayView,
   getDisplayedZeroCount,
+  getZeroSetTotal,
   getTabViewMode,
 }: AxesOverlayProps) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -108,6 +140,7 @@ export function AxesOverlay({
       const cam = controller.getZerosCameraBounds();
       const fit = getTransform();
       const mode = getYAxisMode();
+      const units = getImaginaryUnits();
       const tabViewMode = getTabViewMode();
 
       // Use full canvas dims — exactly the pixel range WebGL renders into.
@@ -134,11 +167,12 @@ export function AxesOverlay({
       // X ticks origin at canvas pixel 0 (cam.left maps here in WebGL).
       const xTicks = buildTicks(dataXMin, dataXMax, plotW, pxPerDataX, 0, false);
       // Y ticks origin at canvas bottom (cam.bottom maps here; y-flip).
-      const yTicks = buildTicks(dataYMin, dataYMax, plotH, pxPerDataY, plotH, true);
+      const dataYTicks = buildTicks(dataYMin, dataYMax, plotH, pxPerDataY, plotH, true);
+      const yTicks = mode === "T" && units === "t" ? inImaginaryUnits(dataYTicks) : dataYTicks;
 
-      const displayedZeroCount = getDisplayedZeroCount();
+      const zeroCountText = zeroCountCaption(getDisplayedZeroCount(), getZeroSetTotal());
       const displayView = getDisplayView();
-      const key = `${String(width)}x${String(height)}|${cam.left.toFixed(4)},${cam.right.toFixed(4)},${cam.bottom.toFixed(4)},${cam.top.toFixed(4)}|${String(fit.scaleX)},${String(fit.scaleY)},${String(fit.offsetX)},${String(fit.offsetY)}|${mode}|${displayView}|${tabViewMode}|${String(displayedZeroCount)}`;
+      const key = `${String(width)}x${String(height)}|${cam.left.toFixed(4)},${cam.right.toFixed(4)},${cam.bottom.toFixed(4)},${cam.top.toFixed(4)}|${String(fit.scaleX)},${String(fit.scaleY)},${String(fit.offsetX)},${String(fit.offsetY)}|${mode}|${units}|${displayView}|${tabViewMode}|${zeroCountText}`;
       if (key !== lastKeyRef.current) {
         lastKeyRef.current = key;
         setSnap({
@@ -146,9 +180,9 @@ export function AxesOverlay({
           height,
           xTicks,
           yTicks,
-          yLabel: mode === "fracT" ? "frac T" : "T",
+          yLabel: yAxisName(mode, units),
           displayView,
-          displayedZeroCount,
+          zeroCountText,
           tabViewMode,
         });
       }
@@ -158,7 +192,7 @@ export function AxesOverlay({
     return () => {
       window.cancelAnimationFrame(raf);
     };
-  }, [controller, getTransform, getYAxisMode, getDisplayView, getDisplayedZeroCount, getTabViewMode]);
+  }, [controller, getTransform, getYAxisMode, getImaginaryUnits, getDisplayView, getDisplayedZeroCount, getZeroSetTotal, getTabViewMode]);
 
   if (snap === null) return null;
 
@@ -183,14 +217,14 @@ export function AxesOverlay({
             x2={t.px}
             y1={snap.height - 8}
             y2={snap.height}
-            stroke="rgba(255,255,255,0.6)"
+            style={{ stroke: TICK_STROKE }}
             strokeWidth={1}
           />
           <text
             x={t.px}
             y={snap.height - 12}
             textAnchor="middle"
-            fill="rgba(255,255,255,0.85)"
+            style={{ fill: TICK_LABEL_FILL }}
           >
             {t.label}
           </text>
@@ -205,14 +239,14 @@ export function AxesOverlay({
             x2={6}
             y1={t.px}
             y2={t.px}
-            stroke="rgba(255,255,255,0.6)"
+            style={{ stroke: TICK_STROKE }}
             strokeWidth={1}
           />
           <text
             x={8}
             y={t.px - 2}
             textAnchor="start"
-            fill="rgba(255,255,255,0.85)"
+            style={{ fill: TICK_LABEL_FILL }}
           >
             {t.label}
           </text>
@@ -226,7 +260,7 @@ export function AxesOverlay({
         x={snap.width / 2}
         y={snap.height - 28}
         textAnchor="middle"
-        fill="rgba(255,255,255,0.95)"
+        style={{ fill: AXIS_NAME_FILL }}
         fontSize={12}
       >
         σ
@@ -235,7 +269,7 @@ export function AxesOverlay({
         x={4}
         y={snap.height / 2}
         textAnchor="middle"
-        fill="rgba(255,255,255,0.95)"
+        style={{ fill: AXIS_NAME_FILL }}
         fontSize={12}
         transform={`rotate(-90, 4, ${String(snap.height / 2)})`}
       >
@@ -249,7 +283,7 @@ export function AxesOverlay({
         x={snap.width - 4}
         y={14}
         textAnchor="end"
-        fill="rgba(255,255,255,0.45)"
+        style={{ fill: HINT_FILL }}
         fontSize={10}
       >
         {snap.tabViewMode === "sum"
@@ -260,10 +294,10 @@ export function AxesOverlay({
         x={snap.width - 4}
         y={28}
         textAnchor="end"
-        fill="rgba(255,255,255,0.7)"
+        style={{ fill: ZERO_COUNT_FILL }}
         fontSize={11}
       >
-        {`${snap.displayedZeroCount.toLocaleString()} zeros`}
+        {snap.zeroCountText}
       </text>
     </svg>
   );

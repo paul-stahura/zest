@@ -1,8 +1,9 @@
 import * as THREE from "three";
 
+import { readableHex, readableRgb } from "@/features/zeros-of-f/colorTheme";
 import { getCircleSprite } from "@/features/zeros-of-f/layers/scanScatterLayer";
-import type { ZerosDisplayView } from "@/features/zeros-of-f/types";
-import { writeHarvestPoint } from "@/shared/math/zerosOfF/displayView";
+import type { ZerosColorTheme, ZerosDisplayView } from "@/features/zeros-of-f/types";
+import { writeSharpHarvestPoint } from "@/shared/math/zerosOfF/sharpSlice";
 import {
   SCORER_EXPANSION_N_MAX,
   SCORER_EXPANSION_ZEROS,
@@ -33,8 +34,10 @@ type Cloud = {
   readonly points: THREE.Points;
   readonly geometry: THREE.BufferGeometry;
   readonly material: THREE.PointsMaterial;
-  /** sRGB components 0..1, reported to the hover readout. */
-  readonly rgb: readonly [number, number, number];
+  /** Dot color on the black backdrop. */
+  readonly color: number;
+  /** sRGB components 0..1 of the painted color, reported to the hover readout. */
+  rgb: readonly [number, number, number];
   sigma: Float64Array;
   indexT: Float64Array;
 };
@@ -51,6 +54,7 @@ export class ScorerExpansionLayer {
   private readonly clouds: readonly Cloud[];
   private computed = false;
   private yAxisMode: "T" | "fracT" = "T";
+  private sharpAnchor: number | null = null;
   private displayView: ZerosDisplayView = "rangeFracT";
 
   public constructor(parent: THREE.Group) {
@@ -119,6 +123,13 @@ export class ScorerExpansionLayer {
     if (visible && !this.computed) this.compute();
   }
 
+  /** Close view measures these points from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    this.rebuild();
+  }
+
   public setYAxisMode(mode: "T" | "fracT"): void {
     if (this.yAxisMode === mode) return;
     this.yAxisMode = mode;
@@ -129,6 +140,13 @@ export class ScorerExpansionLayer {
     if (this.displayView === view) return;
     this.displayView = view;
     this.rebuild();
+  }
+
+  public setColorTheme(theme: ZerosColorTheme): void {
+    for (const cloud of this.clouds) {
+      cloud.material.color.setHex(readableHex(theme, cloud.color));
+      cloud.rgb = readableRgb(theme, cloud.color);
+    }
   }
 
   private compute(): void {
@@ -156,7 +174,15 @@ export class ScorerExpansionLayer {
       const n = cloud.sigma.length;
       const positions = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
-        writeHarvestPoint(positions, i * 3, cloud.sigma[i]!, cloud.indexT[i]!, this.displayView, this.yAxisMode);
+        writeSharpHarvestPoint(
+          positions,
+          i * 3,
+          cloud.sigma[i]!,
+          cloud.indexT[i]!,
+          this.sharpAnchor,
+          this.displayView,
+          this.yAxisMode,
+        );
       }
       cloud.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       cloud.geometry.setDrawRange(0, n);
@@ -192,6 +218,7 @@ function makeCloud(scorerZero: ScorerZeroNumber, sign: ScorerExpansionSign): Clo
     points,
     geometry,
     material,
+    color,
     rgb,
     sigma: new Float64Array(0),
     indexT: new Float64Array(0),

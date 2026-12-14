@@ -1,3 +1,4 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import * as THREE from "three";
 
 import { ZerosOfFSceneController } from "@/features/zeros-of-f/zerosOfFSceneController";
@@ -30,11 +31,12 @@ import { BoundaryCurveLayer } from "@/features/zeros-of-f/layers/boundaryCurveLa
 import { Theorem5PointsLayer } from "@/features/zeros-of-f/layers/theorem5PointsLayer";
 import { ScorerZerosLayer } from "@/features/zeros-of-f/layers/scorerZerosLayer";
 import { ScorerExpansionLayer } from "@/features/zeros-of-f/layers/scorerExpansionLayer";
-import { ariasBoundaryT, imagCubeRootBoundaryT, imagCubeRootSeriesBoundaryT, paulsBoundaryT, theorem5LeftmostBoundaryT } from "@/shared/math/zerosOfF/scanFloor";
+import { ariasBoundaryT, averageRealPartSigma, braidCenterSigma, imagCubeRootBoundaryT, imagCubeRootSeriesBoundaryT, leftStrandSigma, paulsBoundaryT, scorerWindowLeftT, scorerWindowRightT, strandThreeQuarterSigma, theorem5LeftmostBoundaryT } from "@/shared/math/zerosOfF/scanFloor";
 import { THEOREM5_POINT_N_MAX } from "@/shared/math/zerosOfF/theorem5Rho";
 import { fracTThousandthsBin } from "@/shared/math/zerosOfF/fracTDisplayFilter";
 import {
   cssFromFitLocal,
+  fitLocalFromCss,
   hoverSearchBox,
   pickNearestZeroHover,
   ZERO_HOVER_RADIUS_PX,
@@ -49,10 +51,13 @@ import {
 } from "@/shared/math/zerosOfF/fracTSliceBoundary";
 import { fracTFourierBoundaryT } from "@/shared/math/zerosOfF/fracTFourierBoundary";
 import { fracTSmoothApBoundaryT } from "@/shared/math/zerosOfF/fracTSmoothApBoundary";
-import { quarterSpectrumHex } from "@/features/zeros-of-f/fracToHue";
+import { applyPageColorTheme, inkHex } from "@/features/zeros-of-f/colorTheme";
+import { spectrumThemeHex } from "@/features/zeros-of-f/fracToHue";
 import { DataFitGroup } from "@/features/zeros-of-f/layers/dataFitGroup";
 import { ScanScatterLayer } from "@/features/zeros-of-f/layers/scanScatterLayer";
 import { WhiteOpenRings, ZeroHoverMarker } from "@/features/zeros-of-f/layers/zeroHoverMarker";
+import { ZeroSetRegionPopup } from "@/features/zeros-of-f/layers/zeroSetRegionPopup";
+import { ZeroSetRegionsLayer } from "@/features/zeros-of-f/layers/zeroSetRegionsLayer";
 import { TAveragesLayer, computeTAverages } from "@/features/zeros-of-f/layers/tAveragesLayer";
 import { SegmentPostProcLayer } from "@/features/zeros-of-f/layers/segmentPostProcLayer";
 import { segmentPostProcess, type SegmentPoint } from "@/features/zeros-of-f/postprocess/segmentPostProcess";
@@ -77,6 +82,7 @@ import {
   DEFAULT_STATE,
   DEFAULT_SUM_VIEW_CONTROLS,
   type DisplayControlsState,
+  type ImaginaryUnits,
   type ScanControlsState,
   type SumViewControlsState,
   type ZerosOfFSerializableState,
@@ -103,6 +109,12 @@ import {
   mergeDisplayPatch,
   wrapOrbitYawDeg,
 } from "@/shared/math/zerosOfF/displayView";
+import {
+  sharpSliceApplies,
+  sharpSliceDecision,
+  sharpWindowsEqual,
+  type SharpWindow,
+} from "@/shared/math/zerosOfF/sharpSlice";
 import { unionHarvestExtents } from "@/shared/math/zerosOfF/harvestExtent";
 import {
   isSiegelZerosHarvest,
@@ -120,6 +132,21 @@ import {
   mainZerosLayerVisible,
   type OverlayRowCounts,
 } from "@/features/zeros-of-f/overlaySets";
+import {
+  ZERO_SET_REGIONS,
+  hiddenZeroSetRegionAt,
+  zeroSetCount,
+  zeroSetShowPatch,
+  zeroSetShown,
+  zeroSetTotalCount,
+  type ZeroSetRegion,
+} from "@/features/zeros-of-f/zeroSetRegions";
+import { zeroSetClearPatch, zeroSetName } from "@/features/zeros-of-f/zeroSetGrid";
+import {
+  zeroSetCountColumnLeft,
+  zeroSetCountTarget,
+  type ZeroSetCountScene,
+} from "@/features/zeros-of-f/zeroSetCountPlacement";
 import { fScaledComponentsBatch, fVariantParts, iPrimeOfT, type FVariant } from "@/shared/math/zerosOfF";
 import { reflectAcrossCriticalLine } from "@/shared/math/zerosOfF/reflectAcrossCriticalLine";
 
@@ -134,15 +161,6 @@ const R2PS_HUNT_URL = `${import.meta.env.BASE_URL}zeros-of-f/r2ps-hunt.bin`;
 const R2PS_REFLECT_RGB: [number, number, number] = [90 / 255, 160 / 255, 1];
 /** Packed AWS strip σ ∈ [−500, −400]. Arrays store spiral index T. */
 const SIGMA_NEG500_TO_NEG400_URL = `${import.meta.env.BASE_URL}zeros-of-f/sigma-neg500-to-neg400.bin`;
-/**
- * Packed AWS R1ak hunt, σ ∈ [−1, 2], T ∈ [0, 55]. The zeros found sit in
- * σ ∈ [−0.996, 0.967]. Fetched only when the Zero-sets box is on.
- */
-const R1AK_STRIP_URL = `${import.meta.env.BASE_URL}zeros-of-f/r1ak-s1t55.bin`;
-/** R1ak critical strip, σ ∈ [0, 1], T ∈ [55, 100]. Same lazy Zero-sets load. */
-const R1AK_T55_URL = `${import.meta.env.BASE_URL}zeros-of-f/r1ak-strip-t55-100.bin`;
-/** R1ak critical strip, σ ∈ [0, 1], T ∈ [100, 300]. Paired with the T = 55–100 bin. */
-const R1AK_T100_URL = `${import.meta.env.BASE_URL}zeros-of-f/r1ak-strip-t100-300.bin`;
 /** f_N locator, T ∈ [4000, 13000), above T = 0.173·|σ|^1.61 − 100. */
 const ABOVE_CURVE_URL = `${import.meta.env.BASE_URL}zeros-of-f/ak-above-curve-t4000-13000.bin`;
 const UI_PREF_STORAGE_KEY = "zerosOfFUiState";
@@ -166,6 +184,20 @@ function sanitizeUiPrefsState(state: ZerosOfFSerializableState): ZerosOfFSeriali
   };
 }
 
+/**
+ * A reload paints only the main f(s) catalog. Restoring every Zero-sets
+ * checkbox loads several bombus catalogs at once and the window stays black.
+ */
+function basicFsZeroSets(display: DisplayControlsState): DisplayControlsState {
+  return {
+    ...display,
+    ...zeroSetClearPatch(ZERO_SET_REGIONS),
+    showMainZeros: true,
+    showSigmaNeg500ToNeg400: false,
+    showReflectedR2ps: false,
+  };
+}
+
 function readUiPrefs(): ZerosOfFSerializableState | null {
   const storage = activeHostedScanStorage();
   if (storage === null) return null;
@@ -173,7 +205,12 @@ function readUiPrefs(): ZerosOfFSerializableState | null {
     const raw = storage.getItem(UI_PREF_STORAGE_KEY);
     if (raw === null) return null;
     const parsed: unknown = JSON.parse(raw);
-    return sanitizeUiPrefsState(validate(parsed, validZerosOfFState));
+    const saved = sanitizeUiPrefsState(validate(parsed, validZerosOfFState));
+    return {
+      ...saved,
+      harvestFamily: "siegel",
+      display: basicFsZeroSets(saved.display),
+    };
   } catch {
     storage.removeItem(UI_PREF_STORAGE_KEY);
     return null;
@@ -316,9 +353,14 @@ export class ZerosOfFModel implements VisualizationModel {
   private readonly hoverMarker: ZeroHoverMarker;
   private readonly twinMarker: ZeroHoverMarker;
   private readonly strandRings: WhiteOpenRings;
+  /** Click-to-show region of every unchecked Zero-sets box. */
+  private readonly zeroSetRegions: ZeroSetRegionsLayer;
+  private readonly zeroSetPopup = new ZeroSetRegionPopup();
   private hoverSample: ZeroHoverSample | null = null;
   private readonly hoverWorld = new THREE.Vector3();
   private hoverFrameCleanup: (() => void) | null = null;
+  /** Close-view window already uploaded. Null while the absolute buffers are drawn. */
+  private sharpWindow: SharpWindow | null = null;
   /** Latest pointer position, picked on the next frame instead of per event. */
   private pendingHover: PendingHover | null = null;
   /**
@@ -337,12 +379,6 @@ export class ZerosOfFModel implements VisualizationModel {
   /** f_N zeros above the curve for T ∈ [4000, 13000). Loaded when its box is on. */
   private aboveCurveScatter: ScanScatterLayer;
   private aboveCurveLoadStarted = false;
-  /** R1ak σ near −1 to 1, T to 55. Off until its Zero-sets checkbox is on. */
-  private nearStripScatter: ScanScatterLayer;
-  private nearStripLoadStarted = false;
-  /** R1ak σ ∈ [0, 1], T from 55 to 300. Same lazy load. */
-  private stripTo300Scatter: ScanScatterLayer;
-  private stripTo300LoadStarted = false;
   /** R2ps zeros at σ ↦ 1 − σ, shown from the R1ps harvest toggle. */
   private r2psReflect: ScanScatterLayer;
   private r2psReflectLoaded = false;
@@ -393,6 +429,9 @@ export class ZerosOfFModel implements VisualizationModel {
   private readonly ariasBoundary: BoundaryCurveLayer;
   /** σ = −0.81975 · t^{1/3}, with t = I(T) converted onto the index axis. */
   private readonly imagCubeRootBoundary: BoundaryCurveLayer;
+  /** main3's default window, σ = −0.9 t^{1/3} and σ = −0.5 t^{1/3}. */
+  private readonly scorerWindowLeft: BoundaryCurveLayer;
+  private readonly scorerWindowRight: BoundaryCurveLayer;
   /** σ = −0.81975·t^{1/3} − 1.3·t^{1/6} − 0.57, drawn 4px thick. */
   private readonly imagCubeRootSeriesBoundary: BoundaryCurveLayer;
   /** Theorem 5: −σ = C* t^{1/3} + D* t^{1/6} + E*, on the index axis. */
@@ -403,6 +442,17 @@ export class ZerosOfFModel implements VisualizationModel {
   private readonly scorerExpansion: ScorerExpansionLayer;
   /** Computed left-most Scorer zeros, the true zeros near the Theorem 5 points. */
   private readonly scorerZeros: ScorerZerosLayer;
+  /** Centerline of the {T} ≈ 0.58 braid, sampled along T so the wobble can fold. */
+  private readonly braidCenter: BoundaryCurveLayer;
+  /** Leftmost {T} ≈ 1/4 strand, sampled along √T so its decaying wave stays resolved. */
+  private readonly leftStrand: BoundaryCurveLayer;
+  /** Leftmost {T} ≈ 3/4 strand. Same √T sampling; its wave shares the 4.2 √T term. */
+  private readonly strandThreeQuarter: BoundaryCurveLayer;
+  /**
+   * Siegel's average real part σ = −log 2 / log(t/2πe). Starts at T = 1.5,
+   * past the pole at t = 2πe (T ≈ 1.17) and the first zero of f (T ≈ 1.41).
+   */
+  private readonly averageRealPart: BoundaryCurveLayer;
   /** Harvest lower edge for T ≥ 10: T = 0.173·|σ|^{1.61}. */
   private readonly paulsBoundary: BoundaryCurveLayer;
   /** Exact-{T} slice envelope for thousandths 0.000..0.999. */
@@ -430,8 +480,7 @@ export class ZerosOfFModel implements VisualizationModel {
   /** Arias positive-t f-zeros, a "solo" overlay shown alone (sibling of
    *  contentGroup so it is unaffected when contentGroup is hidden). */
   private readonly ariasZeros: AriasPositiveZerosLayer;
-  /** Combined AK zeros through t=10⁶, plotted at index T, split at σ = −50. */
-  private readonly akZerosLt: AkZerosLayer;
+  /** Combined AK zeros through t=10⁶ with σ > −50, plotted at index T. */
   private readonly akZerosGt: AkZerosLayer;
   /** Later AK catalogs, one layer per T window. Positions are index T. */
   private readonly akFsZeros: readonly AkZerosLayer[];
@@ -566,16 +615,13 @@ export class ZerosOfFModel implements VisualizationModel {
     this.contentGroup = new THREE.Group();
     this.contentGroup.visible = !this.state.display.showAriasSolo;
     this.fitGroup.group.add(this.contentGroup);
+    this.zeroSetRegions = new ZeroSetRegionsLayer(this.contentGroup, ZERO_SET_REGIONS);
     this.scatter = new ScanScatterLayer(this.contentGroup, this.state.display);
     this.syncMainZerosVisibility();
     this.left500Scatter = new ScanScatterLayer(this.contentGroup, this.state.display);
     this.left500Scatter.setVisible(this.state.display.showSigmaNeg500ToNeg400);
     this.aboveCurveScatter = new ScanScatterLayer(this.contentGroup, this.state.display);
     this.aboveCurveScatter.setVisible(false);
-    this.nearStripScatter = new ScanScatterLayer(this.contentGroup, this.state.display);
-    this.nearStripScatter.setVisible(false);
-    this.stripTo300Scatter = new ScanScatterLayer(this.contentGroup, this.state.display);
-    this.stripTo300Scatter.setVisible(false);
     this.r2psReflect = new ScanScatterLayer(this.contentGroup, {
       ...this.state.display,
       colorMode: "grayscale",
@@ -602,6 +648,14 @@ export class ZerosOfFModel implements VisualizationModel {
     this.ariasBoundary.setVisible(this.state.display.showAriasBoundary);
     this.imagCubeRootBoundary = new BoundaryCurveLayer(this.contentGroup, imagCubeRootBoundaryT, 0xccff66);
     this.imagCubeRootBoundary.setVisible(this.state.display.showImagCubeRootBoundary);
+    // Past σ = −1500 the shared boundary span ends near T ≈ 10³, short of the
+    // bombus windows. 2048 samples keep the polyline smooth across T ≈ 400000.
+    const scorerWindowSpan = { min: -15000, max: 1, samples: 2048 };
+    this.scorerWindowLeft = new BoundaryCurveLayer(this.contentGroup, scorerWindowLeftT, 0x66aaff, 1, scorerWindowSpan);
+    this.scorerWindowRight = new BoundaryCurveLayer(this.contentGroup, scorerWindowRightT, 0x66aaff, 1, scorerWindowSpan);
+    const showScorerWindow = this.state.display.showScorerWindow;
+    this.scorerWindowLeft.setVisible(showScorerWindow);
+    this.scorerWindowRight.setVisible(showScorerWindow);
     // Line2, because WebGL draws a THREE.Line at 1px regardless of linewidth.
     this.imagCubeRootSeriesBoundary = new BoundaryCurveLayer(
       this.contentGroup,
@@ -627,6 +681,37 @@ export class ZerosOfFModel implements VisualizationModel {
     this.scorerZeros.setYAxisMode(this.state.display.yAxisMode);
     this.scorerZeros.setDisplayView(this.state.display.displayView);
     this.scorerZeros.setVisible(this.state.display.showScorerZeros);
+    // Sampled in √T, not σ: the sine folds the curve, and its period grows like √T,
+    // so equal steps in √T keep the wobble resolved from T = 1 up to the top.
+    this.braidCenter = new BoundaryCurveLayer(this.contentGroup, braidCenterSigma, 0x39ff14, 2, {
+      min: 1,
+      max: 450000,
+      samples: 16384,
+      along: "sqrtT",
+    });
+    this.braidCenter.setVisible(this.state.display.showBraidCenter);
+    // Same √T sampling as the braid: the wave's fast term is 4.2 √T.
+    this.leftStrand = new BoundaryCurveLayer(this.contentGroup, leftStrandSigma, 0x19fcb1, 2, {
+      min: 1,
+      max: 450000,
+      samples: 16384,
+      along: "sqrtT",
+    });
+    this.leftStrand.setVisible(this.state.display.showLeftStrand);
+    this.strandThreeQuarter = new BoundaryCurveLayer(this.contentGroup, strandThreeQuarterSigma, 0xfcb819, 2, {
+      min: 1,
+      max: 450000,
+      samples: 16384,
+      along: "sqrtT",
+    });
+    this.strandThreeQuarter.setVisible(this.state.display.showStrandThreeQuarter);
+    this.averageRealPart = new BoundaryCurveLayer(this.contentGroup, averageRealPartSigma, 0xb388ff, 2, {
+      min: 1.5,
+      max: 450000,
+      samples: 16384,
+      along: "sqrtT",
+    });
+    this.averageRealPart.setVisible(this.state.display.showAverageRealPart);
     this.paulsBoundary = new BoundaryCurveLayer(this.contentGroup, paulsBoundaryT, 0xffb347);
     this.paulsBoundary.setVisible(this.state.display.showPaulsBoundary);
     this.fracTSliceBoundary = new BoundaryCurveLayer(this.contentGroup, () => Number.NaN, 0xff0000);
@@ -656,9 +741,9 @@ export class ZerosOfFModel implements VisualizationModel {
     this.ariasZeros = new AriasPositiveZerosLayer(this.fitGroup.group);
     this.ariasZeros.setYAxisMode(this.state.display.yAxisMode);
     this.ariasZeros.setColorMode(this.state.display.colorMode);
+    this.ariasZeros.setSpectrumStyle(this.state.display.spectrumStyle);
     this.ariasZeros.setSpectrumFeather(this.state.display.spectrumFeather);
     this.ariasZeros.setVisible(this.state.display.showAriasSolo);
-    this.akZerosLt = new AkZerosLayer(this.contentGroup, "lteNeg50");
     this.akZerosGt = new AkZerosLayer(this.contentGroup, "gtNeg50");
     this.akFsZeros = AK_FS_ZERO_ROWS.map(
       (row) => new AkZerosLayer(this.contentGroup, "all", row.url),
@@ -731,7 +816,11 @@ export class ZerosOfFModel implements VisualizationModel {
         overCanvas,
       };
     });
+    this.controller.setOnZerosPointerClick((cssX, cssY) => {
+      this.showZeroSetAtCss(cssX, cssY);
+    });
     this.hoverFrameCleanup = this.controller.addFrameListener((_time, deltaMs) => {
+      this.syncSharpSlice();
       if (this.tabViewMode === "sum" && Math.abs(this.sumControls.animSpeed) > 0.0001) {
         const speed = this.sumControls.animSpeed;
         const step = ((speed * speed) * 0.001 / (this.sumControls.index + 1))
@@ -825,7 +914,6 @@ export class ZerosOfFModel implements VisualizationModel {
     this.zetaZeros.setYAxisMode("T");
     this.zetaChampions.setYAxisMode("T");
     this.ariasZeros.setYAxisMode("T");
-    this.akZerosLt.setYAxisMode("T");
     this.akZerosGt.setYAxisMode("T");
     for (const layer of this.akFsZeros) layer.setYAxisMode("T");
     this.scorerZeros.setYAxisMode("T");
@@ -913,7 +1001,7 @@ export class ZerosOfFModel implements VisualizationModel {
 
   private async fetchReflectedR2ps(): Promise<void> {
     try {
-      const response = await fetch(R2PS_HUNT_URL);
+      const response = await fetchStaticData(R2PS_HUNT_URL);
       if (!response.ok) {
         throw new Error(`reflected r2ps HTTP ${String(response.status)}`);
       }
@@ -941,24 +1029,30 @@ export class ZerosOfFModel implements VisualizationModel {
    */
   private applyHarvestFamilyVisibility(): void {
     this.paintReflectedR2ps();
-    this.syncNearStripOverlays(this.state.display);
+    this.syncAboveCurveOverlay(this.state.display);
+    this.syncZeroSetRegions();
     if (this.showingSiegelHarvest()) return;
     this.left500Scatter.setVisible(false);
     for (const slice of OVERLAY_HARVEST_SLICES) {
       this.tBandScatters[slice.id].setVisible(false);
     }
-    this.akZerosLt.setVisible(false);
     this.akZerosGt.setVisible(false);
     for (const layer of this.akFsZeros) layer.setVisible(false);
     this.ariasZeros.setVisible(false);
     this.boundary.setVisible(false);
     this.ariasBoundary.setVisible(false);
     this.imagCubeRootBoundary.setVisible(false);
+    this.scorerWindowLeft.setVisible(false);
+    this.scorerWindowRight.setVisible(false);
     this.imagCubeRootSeriesBoundary.setVisible(false);
     this.theorem5Boundary.setVisible(false);
     this.theorem5Points.setVisible(false);
     this.scorerExpansion.setVisible(false);
     this.scorerZeros.setVisible(false);
+    this.braidCenter.setVisible(false);
+    this.leftStrand.setVisible(false);
+    this.strandThreeQuarter.setVisible(false);
+    this.averageRealPart.setVisible(false);
     this.paulsBoundary.setVisible(false);
     this.fracTSliceBoundary.setVisible(false);
     this.fracTClosedBoundary.setVisible(false);
@@ -991,11 +1085,13 @@ export class ZerosOfFModel implements VisualizationModel {
   }
 
   private syncAkOverlays(display: DisplayControlsState): void {
-    for (const layer of [this.akZerosLt, this.akZerosGt, ...this.akFsZeros]) {
+    for (const layer of [this.akZerosGt, ...this.akFsZeros]) {
       layer.setYAxisMode(display.yAxisMode);
       layer.setDisplayView(display.displayView);
       layer.setColorMode(display.colorMode);
+      layer.setSpectrumStyle(display.spectrumStyle);
       layer.setSpectrumFeather(display.spectrumFeather);
+      layer.setColorTheme(display.colorTheme);
       layer.setFracTRange(
         display.fracTRangeMin,
         display.fracTRangeMax,
@@ -1004,10 +1100,9 @@ export class ZerosOfFModel implements VisualizationModel {
         display.fracTJustOne,
         display.fracTJustOneDigits,
         display.fracTQuarterEnabled,
-        display.fracTQuarterPreset,
+        display.fracTQuarters,
       );
     }
-    this.akZerosLt.setVisible(display.showAkZerosSigmaLtNeg50);
     this.akZerosGt.setVisible(display.showAkZerosSigmaGtNeg50);
     for (let i = 0; i < AK_FS_ZERO_ROWS.length; i += 1) {
       const row = AK_FS_ZERO_ROWS[i];
@@ -1018,24 +1113,14 @@ export class ZerosOfFModel implements VisualizationModel {
   }
 
   /**
-   * The two dense R1ak strip clouds stay off the main scatter. They paint
-   * only on Siegel's f(s) while the matching Zero-sets box is on, and the
-   * bins are fetched the first time a box turns on.
+   * The locator cloud stays off the main scatter. It paints only on Siegel's
+   * f(s) while its Zero-sets box is on, and the bin is fetched the first time.
    */
-  private syncNearStripOverlays(display: DisplayControlsState): void {
-    const siegel = this.showingSiegelHarvest();
+  private syncAboveCurveOverlay(display: DisplayControlsState): void {
+    const showAbove = this.showingSiegelHarvest() && display.showAboveCurveZeros;
     this.aboveCurveScatter.setDisplay(display);
-    this.nearStripScatter.setDisplay(display);
-    this.stripTo300Scatter.setDisplay(display);
-    const showAbove = siegel && display.showAboveCurveZeros;
-    const showNear = siegel && display.showR1akNearStrip;
-    const showHigh = siegel && display.showR1akStripTo300;
     this.aboveCurveScatter.setVisible(showAbove);
-    this.nearStripScatter.setVisible(showNear);
-    this.stripTo300Scatter.setVisible(showHigh);
     if (showAbove) this.startAboveCurveLoad();
-    if (showNear) this.startNearStripLoad();
-    if (showHigh) this.startStripTo300Load();
   }
 
   private startAboveCurveLoad(): void {
@@ -1046,33 +1131,9 @@ export class ZerosOfFModel implements VisualizationModel {
       [ABOVE_CURVE_URL],
       "AK locator T 4000 to 13000",
     ).then(() => {
-      this.syncNearStripOverlays(this.state.display);
+      this.syncAboveCurveOverlay(this.state.display);
     }).catch(() => {
       this.aboveCurveLoadStarted = false;
-    });
-  }
-
-  private startNearStripLoad(): void {
-    if (this.nearStripLoadStarted) return;
-    this.nearStripLoadStarted = true;
-    void this.fetchStripBins(
-      this.nearStripScatter,
-      [R1AK_STRIP_URL],
-      "σ −1 to 1, T to 55",
-    ).catch(() => {
-      this.nearStripLoadStarted = false;
-    });
-  }
-
-  private startStripTo300Load(): void {
-    if (this.stripTo300LoadStarted) return;
-    this.stripTo300LoadStarted = true;
-    void this.fetchStripBins(
-      this.stripTo300Scatter,
-      [R1AK_T55_URL, R1AK_T100_URL],
-      "σ 0 to 1, T = 55 to 300",
-    ).catch(() => {
-      this.stripTo300LoadStarted = false;
     });
   }
 
@@ -1084,7 +1145,7 @@ export class ZerosOfFModel implements VisualizationModel {
     try {
       layer.clear();
       for (const url of urls) {
-        const response = await fetch(url);
+        const response = await fetchStaticData(url);
         if (!response.ok) {
           throw new Error(`${label} HTTP ${String(response.status)}`);
         }
@@ -1092,7 +1153,7 @@ export class ZerosOfFModel implements VisualizationModel {
         layer.appendPoints(points.sigma, points.t, points.yVal);
       }
       layer.setDisplay(this.state.display);
-      this.syncNearStripOverlays(this.state.display);
+      this.syncAboveCurveOverlay(this.state.display);
       this.toolboxRefresh?.();
     } catch {
       this.lastError = `Could not load ${label}`;
@@ -1112,7 +1173,7 @@ export class ZerosOfFModel implements VisualizationModel {
     const slice = OVERLAY_HARVEST_SLICES.find((row) => row.id === id);
     if (slice === undefined) return;
     try {
-      const response = await fetch(slice.url);
+      const response = await fetchStaticData(slice.url);
       if (!response.ok) {
         throw new Error(`${slice.id} harvest HTTP ${String(response.status)}`);
       }
@@ -1137,8 +1198,8 @@ export class ZerosOfFModel implements VisualizationModel {
   private async loadCommittedDisplayScan(): Promise<void> {
     try {
       const [mainResponse, left500Response] = await Promise.all([
-        fetch(COMMITTED_SCAN_URL),
-        fetch(SIGMA_NEG500_TO_NEG400_URL),
+        fetchStaticData(COMMITTED_SCAN_URL),
+        fetchStaticData(SIGMA_NEG500_TO_NEG400_URL),
       ]);
       if (!mainResponse.ok) {
         throw new Error(`committed scan HTTP ${String(mainResponse.status)}`);
@@ -1170,7 +1231,7 @@ export class ZerosOfFModel implements VisualizationModel {
    */
   private async loadPackedHunt(url: string, failure: string): Promise<void> {
     try {
-      const response = await fetch(url);
+      const response = await fetchStaticData(url);
       if (!response.ok) {
         throw new Error(`hunt HTTP ${String(response.status)}`);
       }
@@ -1264,14 +1325,13 @@ export class ZerosOfFModel implements VisualizationModel {
   }
 
   public dispose(): void {
+    applyPageColorTheme("black");
     this.stopZeroCount();  // cancel any in-flight zero-count loop + terminate workers
     this.detachCirclesLoop();
     this.detachScanFireAndForget();
     this.scatter.dispose();
     this.left500Scatter.dispose();
     this.aboveCurveScatter.dispose();
-    this.nearStripScatter.dispose();
-    this.stripTo300Scatter.dispose();
     this.r2psReflect.dispose();
     for (const slice of OVERLAY_HARVEST_SLICES) this.tBandScatters[slice.id].dispose();
     for (const layer of this.loadedScanLayers.values()) layer.dispose();
@@ -1285,11 +1345,17 @@ export class ZerosOfFModel implements VisualizationModel {
     this.boundary.dispose();
     this.ariasBoundary.dispose();
     this.imagCubeRootBoundary.dispose();
+    this.scorerWindowLeft.dispose();
+    this.scorerWindowRight.dispose();
     this.imagCubeRootSeriesBoundary.dispose();
     this.theorem5Boundary.dispose();
     this.theorem5Points.dispose();
     this.scorerExpansion.dispose();
     this.scorerZeros.dispose();
+    this.braidCenter.dispose();
+    this.leftStrand.dispose();
+    this.strandThreeQuarter.dispose();
+    this.averageRealPart.dispose();
     this.paulsBoundary.dispose();
     this.fracTSliceBoundary.dispose();
     this.fracTClosedBoundary.dispose();
@@ -1302,7 +1368,6 @@ export class ZerosOfFModel implements VisualizationModel {
     this.zetaZeros.dispose();
     this.zetaChampions.dispose();
     this.ariasZeros.dispose();
-    this.akZerosLt.dispose();
     this.akZerosGt.dispose();
     for (const layer of this.akFsZeros) layer.dispose();
     this.integerTGrid.dispose();
@@ -1314,9 +1379,12 @@ export class ZerosOfFModel implements VisualizationModel {
     this.hoverFrameCleanup = null;
     this.pendingHover = null;
     this.controller.setPointerHoverListener(null);
+    this.controller.setOnZerosPointerClick(null);
     this.hoverMarker.dispose();
     this.twinMarker.dispose();
     this.strandRings.dispose();
+    this.zeroSetRegions.dispose();
+    this.zeroSetPopup.dispose();
     this.scanProgress.dispose();
     this.segmentPostProc.dispose();
     this.segmentRefine.dispose();
@@ -1363,6 +1431,11 @@ export class ZerosOfFModel implements VisualizationModel {
     return this.state.display.yAxisMode;
   }
 
+  /** Whether the raw-T Y axis is labeled in T or in t = I(T). */
+  public getImaginaryUnits(): ImaginaryUnits {
+    return this.state.display.imaginaryUnits;
+  }
+
   /** Current top-level view mode (`"zeros"` or `"sum"`). */
   public getTabViewMode(): ZerosTabViewMode {
     return this.tabViewMode;
@@ -1382,6 +1455,7 @@ export class ZerosOfFModel implements VisualizationModel {
     this.tabViewMode = mode;
     this.clearZeroHover();
     this.controller.setViewMode(mode);
+    this.syncZeroSetRegions();
     if (mode === "sum") {
       this.ensureSumCursorVisible();
       this.syncSumScene();
@@ -1529,6 +1603,7 @@ export class ZerosOfFModel implements VisualizationModel {
       lastLinksOnly: this.sumControls.lastLinksOnly,
       lastLinksCount: this.sumControls.lastLinksCount,
       remainder: this.state.harvestFamily === "siegel" ? "ak" : "ps",
+      spectrumStyle: this.state.display.spectrumStyle,
       spectrumFeather: this.state.display.spectrumFeather,
       crosshairNdcX: ndc.x,
       crosshairNdcY: ndc.y,
@@ -1587,53 +1662,124 @@ export class ZerosOfFModel implements VisualizationModel {
     this.controller.setDragMode(is3d ? "orbit" : "pan");
     this.controller.setCameraFar(is3d ? 400 : 200);
     this.applyOrbitRotation();
+    this.syncColorTheme();
   }
 
   /**
-   * Zero-dots currently painted (frac(T) / AK filters applied). Arias-solo
-   * hides the harvest group, so that overlay is counted instead.
+   * Black or white backdrop for the page chrome, the scene, the layers drawn
+   * in the neutral ink, the pale colored marks that white darkens, and the
+   * spectrum palette. Zero clouds pick the theme up from the display state
+   * they are handed.
+   */
+  private syncColorTheme(): void {
+    const theme = this.state.display.colorTheme;
+    applyPageColorTheme(theme);
+    this.controller.setColorTheme(theme);
+    this.zeroSetRegions.setColorTheme(theme);
+    this.strandRings.setColorTheme(theme);
+    this.zetaZeros.setColorTheme(theme);
+    this.zetaChampions.setColorTheme(theme);
+    this.ariasZeros.setColorTheme(theme);
+    this.imagCubeRootSeriesBoundary.setColor(inkHex(theme));
+    for (const curve of [
+      this.boundary,
+      this.ariasBoundary,
+      this.imagCubeRootBoundary,
+      this.scorerWindowLeft,
+      this.scorerWindowRight,
+      this.imagCubeRootSeriesBoundary,
+      this.theorem5Boundary,
+      this.braidCenter,
+      this.leftStrand,
+      this.strandThreeQuarter,
+      this.averageRealPart,
+      this.paulsBoundary,
+      this.fracTSliceBoundary,
+      this.fracTClosedBoundary,
+      this.fracTFourierBoundary,
+      this.fracTSmoothApBoundary,
+    ]) {
+      curve.setColorTheme(theme);
+    }
+    this.theorem5Points.setColorTheme(theme);
+    this.scorerExpansion.setColorTheme(theme);
+    this.scorerZeros.setColorTheme(theme);
+  }
+
+  /**
+   * Zero-dots currently painted (frac(T) / AK filters applied). A hidden
+   * Zero-sets layer keeps its points stored, so each cloud contributes only
+   * while it is checked and on screen. Arias-solo hides the harvest group,
+   * so that overlay is counted instead.
    */
   public getDisplayedZeroCount(): number {
     if (this.state.display.showAriasSolo) {
       return this.ariasZeros.getDisplayedCount();
     }
-    let total = this.scatter.getDrawnCount();
-    if (this.r2psReflectVisible()) total += this.r2psReflect.getDrawnCount();
+    let total = this.scatter.getPaintedCount();
+    if (this.r2psReflectVisible()) total += this.r2psReflect.getPaintedCount();
     total += this.zetaZeros.getDisplayedCount();
     total += this.zetaChampions.getDisplayedCount();
     if (!this.showingSiegelHarvest()) {
       return total;
     }
     if (this.state.display.showSigmaNeg500ToNeg400) {
-      total += this.left500Scatter.getDrawnCount();
+      total += this.left500Scatter.getPaintedCount();
     }
     if (this.state.display.showAboveCurveZeros) {
-      total += this.aboveCurveScatter.getDrawnCount();
-    }
-    if (this.state.display.showR1akNearStrip) {
-      total += this.nearStripScatter.getDrawnCount();
-    }
-    if (this.state.display.showR1akStripTo300) {
-      total += this.stripTo300Scatter.getDrawnCount();
+      total += this.aboveCurveScatter.getPaintedCount();
     }
     for (const slice of OVERLAY_HARVEST_SLICES) {
       if (harvestSliceShown(this.state.display, slice.id)) {
-        total += this.tBandScatters[slice.id].getDrawnCount();
+        total += this.tBandScatters[slice.id].getPaintedCount();
       }
     }
     for (const layer of this.loadedScanLayers.values()) {
-      total += layer.getDrawnCount();
+      total += layer.getPaintedCount();
     }
     if (
       this.backgroundScatter !== null
       && this.state.display.backgroundOpacity > 0
     ) {
-      total += this.backgroundScatter.getDrawnCount();
+      total += this.backgroundScatter.getPaintedCount();
     }
-    total += this.akZerosLt.getDisplayedCount();
     total += this.akZerosGt.getDisplayedCount();
     for (const layer of this.akFsZeros) total += layer.getDisplayedCount();
     return total;
+  }
+
+  /**
+   * Zeros in every Zero-sets region added up, for the caption beside the
+   * painted count. Null outside Siegel's f(s), the only harvest with Zero sets.
+   */
+  public getZeroSetTotal(): number | null {
+    if (!this.showingSiegelHarvest()) return null;
+    return zeroSetTotalCount(ZERO_SET_REGIONS, this.overlayRowCounts);
+  }
+
+  /**
+   * Every Zero-sets region in canvas pixels with its count, for the count
+   * labels over the canvas. No targets unless the labels are on and the
+   * regions themselves can be drawn, which Arias solo also prevents.
+   */
+  public getZeroSetCountScene(): ZeroSetCountScene {
+    const size = this.controller.getCanvasSize();
+    const display = this.state.display;
+    if (!display.showZeroSetCounts || display.showAriasSolo || !this.zeroSetRegionsEnabled()) {
+      return { width: size.width, height: size.height, columnLeft: Number.NaN, targets: [] };
+    }
+    const map = this.hoverCssMap();
+    return {
+      width: size.width,
+      height: size.height,
+      columnLeft: zeroSetCountColumnLeft(map),
+      targets: ZERO_SET_REGIONS.map((region) => zeroSetCountTarget(
+        region,
+        zeroSetCount(region.key, this.overlayRowCounts),
+        zeroSetShown(display, region.key),
+        map,
+      )),
+    };
   }
 
   /** Iterate every recorded `(σ, T, yVal)` triple in the live scatter +
@@ -1642,8 +1788,6 @@ export class ZerosOfFModel implements VisualizationModel {
     this.scatter.forEachPoint(cb);
     this.left500Scatter.forEachPoint(cb);
     this.aboveCurveScatter.forEachPoint(cb);
-    this.nearStripScatter.forEachPoint(cb);
-    this.stripTo300Scatter.forEachPoint(cb);
     for (const slice of OVERLAY_HARVEST_SLICES) this.tBandScatters[slice.id].forEachPoint(cb);
     for (const layer of this.loadedScanLayers.values()) layer.forEachPoint(cb);
     if (this.differenceLayer !== null) this.differenceLayer.forEachPoint(cb);
@@ -1663,12 +1807,6 @@ export class ZerosOfFModel implements VisualizationModel {
     }
     if (this.state.display.showAboveCurveZeros) {
       this.aboveCurveScatter.forEachPoint(cb);
-    }
-    if (this.state.display.showR1akNearStrip) {
-      this.nearStripScatter.forEachPoint(cb);
-    }
-    if (this.state.display.showR1akStripTo300) {
-      this.stripTo300Scatter.forEachPoint(cb);
     }
     for (const slice of OVERLAY_HARVEST_SLICES) {
       if (harvestSliceShown(this.state.display, slice.id)) {
@@ -1701,10 +1839,24 @@ export class ZerosOfFModel implements VisualizationModel {
       return;
     }
     const rect = canvas.getBoundingClientRect();
-    const hit = this.pickZeroHover(pending.clientX - rect.left, pending.clientY - rect.top);
+    const cssX = pending.clientX - rect.left;
+    const cssY = pending.clientY - rect.top;
+    const hit = this.pickZeroHover(cssX, cssY);
     if (hit === null) {
-      canvas.style.cursor = "";
       this.clearZeroHover();
+      const region = this.hiddenZeroSetAtCss(cssX, cssY);
+      if (region === null) {
+        canvas.style.cursor = "";
+        return;
+      }
+      canvas.style.cursor = "pointer";
+      this.zeroSetPopup.show(
+        canvas,
+        cssX,
+        cssY,
+        zeroSetName(region),
+        zeroSetCount(region.key, this.overlayRowCounts),
+      );
       return;
     }
     const css = this.cssOfHover(hit.x, hit.y, hit.z);
@@ -1714,6 +1866,7 @@ export class ZerosOfFModel implements VisualizationModel {
       return;
     }
     canvas.style.cursor = "pointer";
+    this.zeroSetPopup.hide();
     this.hoverSample = hit;
     if (this.tabViewMode === "sum") {
       this.hoverMarker.hide();
@@ -1750,6 +1903,40 @@ export class ZerosOfFModel implements VisualizationModel {
     this.twinMarker.hide();
     this.strandRings.hide();
     this.controller.hideSumHoverRing();
+    this.zeroSetPopup.hide();
+  }
+
+  /**
+   * Regions only fit the flat σ × T plane of Siegel's f(s): the {T} axis
+   * folds every T onto [0, 1), 3D tilts the plane, and sum view freezes it
+   * under the spiral.
+   */
+  private zeroSetRegionsEnabled(): boolean {
+    const display = this.state.display;
+    return this.tabViewMode === "zeros"
+      && this.showingSiegelHarvest()
+      && display.yAxisMode === "T"
+      && display.displayView !== "fracT3d";
+  }
+
+  private syncZeroSetRegions(): void {
+    this.zeroSetRegions.sync(this.state.display, this.zeroSetRegionsEnabled());
+    this.zeroSetPopup.hide();
+  }
+
+  private hiddenZeroSetAtCss(cssX: number, cssY: number): ZeroSetRegion | null {
+    if (!this.zeroSetRegionsEnabled()) return null;
+    const local = fitLocalFromCss(cssX, cssY, this.hoverCssMap());
+    if (local === null) return null;
+    return hiddenZeroSetRegionAt(this.state.display, local.x, local.y);
+  }
+
+  /** Tick the Zero-sets box of the unchecked set whose region was clicked. */
+  private showZeroSetAtCss(cssX: number, cssY: number): void {
+    const region = this.hiddenZeroSetAtCss(cssX, cssY);
+    if (region === null) return;
+    this.applyDisplayPatch(zeroSetShowPatch(region.key));
+    this.toolboxRefresh?.();
   }
 
   /** Keep the label glued to the ring while the camera pans or zooms. */
@@ -1770,18 +1957,112 @@ export class ZerosOfFModel implements VisualizationModel {
     const fit = this.fitGroup.getTransform();
     const cam = this.controller.getZerosCameraBounds();
     const size = this.controller.getCanvasSize();
+    const anchor = this.sharpWindow === null ? null : this.sharpWindow.anchor;
+    const scaleY = fit.scaleY !== 0 ? fit.scaleY : 1;
+    const origin = anchor === null ? 0 : fit.offsetY + scaleY * anchor;
     return {
       scaleX: fit.scaleX,
       scaleY: fit.scaleY,
       offsetX: fit.offsetX,
-      offsetY: fit.offsetY,
+      offsetY: anchor === null ? fit.offsetY : 0,
       left: cam.left,
       right: cam.right,
-      top: cam.top,
-      bottom: cam.bottom,
+      top: cam.top - origin,
+      bottom: cam.bottom - origin,
       width: size.width,
       height: size.height,
     };
+  }
+
+  /**
+   * Wide zooms keep absolute T in the float32 buffers. Once a 32-bit step of
+   * T is taller than a couple of pixels, draw a slice measured from an anchor
+   * and shift the camera by that anchor's world Y. Sum view keeps whatever
+   * frame was current when it opened; its pan is not the zeros pan.
+   */
+  private syncSharpSlice(): void {
+    if (this.tabViewMode === "sum") return;
+    const display = this.state.display;
+    const fit = this.fitGroup.getTransform();
+    const scaleY = fit.scaleY !== 0 ? fit.scaleY : 1;
+    const applies = sharpSliceApplies(display.yAxisMode, display.displayView);
+    const cam = this.controller.getZerosCameraBounds();
+    const tCenter = (this.controller.getPanY() - fit.offsetY) / scaleY;
+    const spanT = Math.abs(cam.top - cam.bottom) / scaleY;
+    const decision = applies
+      ? sharpSliceDecision(tCenter, spanT, this.controller.getCanvasSize().height, this.sharpWindow)
+      : { active: false as const };
+    if (!decision.active) {
+      if (this.sharpWindow !== null) this.applySharpWindow(null);
+      return;
+    }
+    const origin = fit.offsetY + scaleY * decision.window.anchor;
+    this.controller.setRenderOriginY(origin);
+    this.fitGroup.setSharpActive(true);
+    if (!sharpWindowsEqual(this.sharpWindow, decision.window)) {
+      this.applySharpWindow(decision.window);
+    }
+  }
+
+  /** Push the close-view window into every layer that stores index T as Y. */
+  private applySharpWindow(window: SharpWindow | null): void {
+    this.sharpWindow = window;
+    const anchor = window === null ? null : window.anchor;
+    if (window === null) {
+      this.controller.setRenderOriginY(0);
+      this.fitGroup.setSharpActive(false);
+    }
+    this.forEachScatter((layer) => layer.setSharpWindow(window));
+    this.akZerosGt.setSharpWindow(window);
+    for (const layer of this.akFsZeros) layer.setSharpWindow(window);
+    for (const layer of this.boundaryLayers()) layer.setSharpAnchor(anchor);
+    this.zeroSetRegions.setSharpAnchor(anchor);
+    this.criticalStripGuides.setSharpAnchor(anchor);
+    this.integerTGrid.setSharpAnchor(anchor);
+    this.zetaZeros.setSharpAnchor(anchor);
+    this.zetaChampions.setSharpAnchor(anchor);
+    this.ariasZeros.setSharpAnchor(anchor);
+    this.scorerZeros.setSharpAnchor(anchor);
+    this.scorerExpansion.setSharpAnchor(anchor);
+    this.theorem5Points.setSharpAnchor(anchor);
+    this.scanFloor.setSharpAnchor(anchor);
+    this.negTZerosRidge.setSharpAnchor(anchor);
+    this.tAverages.setSharpAnchor(anchor);
+    this.zeroCountBoxes.setSharpAnchor(anchor);
+  }
+
+  private forEachScatter(fn: (layer: ScanScatterLayer) => void): void {
+    fn(this.scatter);
+    fn(this.left500Scatter);
+    fn(this.aboveCurveScatter);
+    fn(this.r2psReflect);
+    for (const layer of Object.values(this.tBandScatters)) fn(layer);
+    for (const layer of this.loadedScanLayers.values()) fn(layer);
+    for (const layer of this.bgOverlayLayers.values()) fn(layer);
+    if (this.differenceLayer !== null) fn(this.differenceLayer);
+    if (this.backgroundScatter !== null) fn(this.backgroundScatter);
+    if (this.culledScatter !== null) fn(this.culledScatter);
+  }
+
+  private boundaryLayers(): BoundaryCurveLayer[] {
+    return [
+      this.boundary,
+      this.ariasBoundary,
+      this.imagCubeRootBoundary,
+      this.scorerWindowLeft,
+      this.scorerWindowRight,
+      this.imagCubeRootSeriesBoundary,
+      this.theorem5Boundary,
+      this.braidCenter,
+      this.leftStrand,
+      this.strandThreeQuarter,
+      this.averageRealPart,
+      this.paulsBoundary,
+      this.fracTSliceBoundary,
+      this.fracTClosedBoundary,
+      this.fracTFourierBoundary,
+      this.fracTSmoothApBoundary,
+    ];
   }
 
   private cssOfHover(x: number, y: number, z: number): { x: number; y: number } {
@@ -1848,8 +2129,6 @@ export class ZerosOfFModel implements VisualizationModel {
       this.scatter,
       this.left500Scatter,
       this.aboveCurveScatter,
-      this.nearStripScatter,
-      this.stripTo300Scatter,
       this.r2psReflect,
     ];
     for (const slice of OVERLAY_HARVEST_SLICES) scatters.push(this.tBandScatters[slice.id]);
@@ -1868,7 +2147,6 @@ export class ZerosOfFModel implements VisualizationModel {
         }, keepLocal);
       }
     }
-    if (this.akZerosLt.acceptsHover()) this.akZerosLt.visitHoverPoints(onPoint, keepLocal);
     if (this.akZerosGt.acceptsHover()) this.akZerosGt.visitHoverPoints(onPoint, keepLocal);
     for (const layer of this.akFsZeros) {
       if (layer.acceptsHover()) layer.visitHoverPoints(onPoint, keepLocal);
@@ -1945,6 +2223,7 @@ export class ZerosOfFModel implements VisualizationModel {
     if (this.differenceLayer !== null) this.differenceLayer.setDisplay(this.state.display);
     if (this.culledScatter !== null) this.culledScatter.setDisplay(this.state.display);
     this.ariasZeros.setColorMode(this.state.display.colorMode);
+    this.ariasZeros.setSpectrumStyle(this.state.display.spectrumStyle);
     this.ariasZeros.setSpectrumFeather(this.state.display.spectrumFeather);
     this.syncAkOverlays(this.state.display);
     this.applyHarvestFamilyVisibility();
@@ -1957,6 +2236,151 @@ export class ZerosOfFModel implements VisualizationModel {
         /* missing archive entry is non-fatal; user can rescan */
       });
     }
+  }
+
+  /**
+   * Apply a Display or Zero-sets edit to every layer. Toolbox controls and
+   * clicks on a zero set's region both come through here.
+   */
+  private applyDisplayPatch(patch: Partial<DisplayControlsState>): void {
+    const prev = this.state.display;
+    const next = mergeDisplayPatch(prev, patch);
+    // Route the zero-count-boxes toggle through the dedicated setter so
+    // turning it on auto-starts the compute (and turning it off cancels).
+    if (prev.showZeroCountBoxes !== next.showZeroCountBoxes) {
+      this.setShowZeroCountBoxes(next.showZeroCountBoxes);
+      // setShowZeroCountBoxes already wrote state.display.showZeroCountBoxes;
+      // continue with the rest of the diff below.
+    }
+    this.state.display = next;
+    if (prev.showHoverInfo && !next.showHoverInfo) {
+      this.hoverMarker.hideLabel();
+      this.twinMarker.hide();
+      this.strandRings.hide();
+    }
+    this.scatter.setDisplay(next);
+    this.left500Scatter.setDisplay(next);
+    this.left500Scatter.setVisible(next.showSigmaNeg500ToNeg400 && this.showingSiegelHarvest());
+    this.syncHarvestBandOverlays(next);
+    for (const layer of this.loadedScanLayers.values()) layer.setDisplay(next);
+    if (this.differenceLayer !== null) this.differenceLayer.setDisplay(next);
+    if (this.culledScatter !== null) this.culledScatter.setDisplay(next);
+    // Background layer follows display tweaks too (yAxisMode, color mode);
+    // visibility is driven by the configured backgroundOpacity (0 = hide).
+    if (this.backgroundScatter !== null) {
+      this.backgroundScatter.setDisplay(next);
+      if (next.backgroundOpacity > 0) {
+        this.backgroundScatter.setVisible(true);
+        this.applyBackgroundStyle(this.backgroundScatter);
+      } else {
+        this.backgroundScatter.setVisible(false);
+      }
+    }
+    // Bg-overlay layers (legRatio / foldBack / foldOut) carry their own
+    // override display state (phase-R coloring, no mag-threshold dim, no
+    // fracT band filter). Propagate the user's yAxisMode change while
+    // preserving those overrides — without this, the overlays freeze
+    // their positions at whatever yAxisMode they were created with and
+    // appear at wrong y-coords (often off-screen) after a fracT toggle.
+    for (const layer of this.bgOverlayLayers.values()) {
+      layer.setDisplay({
+        ...next,
+        colorMode: "phase-r",
+        magThresh: Number.MAX_VALUE,
+        magThreshMax: Number.MAX_VALUE,
+        fracTRangeMin: 0,
+        fracTRangeMax: 1,
+        fracTFilterKind: "range",
+        fracTQuarterEnabled: false,
+      });
+    }
+    this.boundary.setVisible(next.showBoundary);
+    this.ariasBoundary.setVisible(next.showAriasBoundary);
+    this.imagCubeRootBoundary.setVisible(next.showImagCubeRootBoundary);
+    this.scorerWindowLeft.setVisible(next.showScorerWindow);
+    this.scorerWindowRight.setVisible(next.showScorerWindow);
+    this.imagCubeRootSeriesBoundary.setVisible(next.showImagCubeRootSeriesBoundary);
+    this.theorem5Boundary.setVisible(next.showTheorem5Boundary);
+    this.braidCenter.setVisible(next.showBraidCenter);
+    this.leftStrand.setVisible(next.showLeftStrand);
+    this.strandThreeQuarter.setVisible(next.showStrandThreeQuarter);
+    this.averageRealPart.setVisible(next.showAverageRealPart);
+    this.theorem5Points.setMaxN(
+      next.showTheorem5Points ? THEOREM5_POINT_N_MAX : 0,
+      next.yAxisMode,
+    );
+    this.scorerExpansion.setYAxisMode(next.yAxisMode);
+    this.scorerExpansion.setDisplayView(next.displayView);
+    this.scorerExpansion.setVisible(next.showScorerExpansionPoints);
+    this.scorerZeros.setYAxisMode(next.yAxisMode);
+    this.scorerZeros.setDisplayView(next.displayView);
+    if (next.showScorerZeros && !prev.showScorerZeros) this.scorerZeros.reload();
+    this.scorerZeros.setVisible(next.showScorerZeros);
+    this.paulsBoundary.setVisible(next.showPaulsBoundary);
+    this.syncFracTSliceBoundary(next);
+    this.syncFracTClosedBoundary(next);
+    this.syncFracTFourierBoundary(next);
+    this.syncFracTSmoothApBoundary(next);
+    this.tAverages.setVisible(next.showTAverages);
+    this.scanFloor.setVisible(next.showScanFloor);
+    this.negTZerosRidge.setVisible(next.showNegTZerosRidge);
+    this.criticalStripGuides.setVisible(next.showCriticalStripGuides);
+    this.zetaZeros.setVisible(next.showZetaZeros);
+    this.zetaChampions.setVisible(next.showZetaChampions);
+    this.integerTGrid.setVisible(next.showIntegerTGrid);
+    if (prev.yAxisMode !== next.yAxisMode) {
+      this.zetaZeros.setYAxisMode(next.yAxisMode);
+      this.zetaChampions.setYAxisMode(next.yAxisMode);
+    }
+    // Keep the Arias solo overlay + content visibility in sync with state.
+    this.contentGroup.visible = !next.showAriasSolo;
+    if (prev.yAxisMode !== next.yAxisMode) this.ariasZeros.setYAxisMode(next.yAxisMode);
+    this.ariasZeros.setColorMode(next.colorMode);
+    this.ariasZeros.setSpectrumStyle(next.spectrumStyle);
+    this.ariasZeros.setSpectrumFeather(next.spectrumFeather);
+    this.ariasZeros.setVisible(next.showAriasSolo);
+    this.syncAkOverlays(next);
+    this.applyHarvestFamilyVisibility();
+    this.syncMainZerosVisibility();
+    if (
+      prev.showReflectedR2ps !== next.showReflectedR2ps
+      && next.showReflectedR2ps
+      && this.state.harvestFamily === "r1ps"
+    ) {
+      void this.ensureReflectedR2psLoaded().catch(() => {
+        /* fetchReflectedR2ps already recorded the error */
+      });
+    }
+    // Re-fit the viewport whenever the critical-strip toggle flips so the
+    // σ ∈ [-8, 8], T ∈ [0, 10] window kicks in (and reverts on flip-off).
+    if (
+      this.tabViewMode !== "sum"
+      && (
+        prev.showCriticalStripGuides !== next.showCriticalStripGuides
+        || prev.displayView !== next.displayView
+        || prev.fracT3dDepth !== next.fracT3dDepth
+      )
+    ) {
+      this.applyViewportFit();
+    }
+    this.syncScenePresentation();
+    if (this.tabViewMode === "sum") this.syncSumScene();
+    this.scanProgress.setRectVisible(next.showScanRect);
+    this.segmentPostProc.setVisible(next.showSegmentPostProc);
+    this.segmentRefine.setVisible(next.showSegmentRefine);
+    this.tRowHighlight.setVisible(next.showTRowHighlight);
+    if (next.showTRowHighlight) this.recomputeTRowHighlight();
+    // On yAxisMode change, rebuild curve layers and overlay geometry
+    if (prev.yAxisMode !== next.yAxisMode || prev.displayView !== next.displayView) {
+      this.rebuildCurveLayers();
+      if (this.lastSegmentPoints.length > 0) {
+        this.segmentPostProc.setPoints(this.lastSegmentPoints, next.yAxisMode);
+      }
+      if (this.lastRefinedPoints.length > 0) {
+        this.segmentRefine.setPoints(this.lastRefinedPoints, next.yAxisMode);
+      }
+    }
+    this.persistUiPrefs();
   }
 
   public getToolboxContributions(ctx: ToolboxContext): ToolboxSection[] {
@@ -2019,137 +2443,7 @@ export class ZerosOfFModel implements VisualizationModel {
         ctx.requestToolboxRefresh();
       },
       onDisplayChange: (patch: Partial<DisplayControlsState>) => {
-        const prev = this.state.display;
-        const next = mergeDisplayPatch(prev, patch);
-        // Route the zero-count-boxes toggle through the dedicated setter so
-        // turning it on auto-starts the compute (and turning it off cancels).
-        if (prev.showZeroCountBoxes !== next.showZeroCountBoxes) {
-          this.setShowZeroCountBoxes(next.showZeroCountBoxes);
-          // setShowZeroCountBoxes already wrote state.display.showZeroCountBoxes;
-          // continue with the rest of the diff below.
-        }
-        this.state.display = next;
-        if (prev.showHoverInfo && !next.showHoverInfo) {
-          this.hoverMarker.hideLabel();
-          this.twinMarker.hide();
-          this.strandRings.hide();
-        }
-        this.scatter.setDisplay(next);
-        this.left500Scatter.setDisplay(next);
-        this.left500Scatter.setVisible(next.showSigmaNeg500ToNeg400 && this.showingSiegelHarvest());
-        this.syncHarvestBandOverlays(next);
-        for (const layer of this.loadedScanLayers.values()) layer.setDisplay(next);
-        if (this.differenceLayer !== null) this.differenceLayer.setDisplay(next);
-        if (this.culledScatter !== null) this.culledScatter.setDisplay(next);
-        // Background layer follows display tweaks too (yAxisMode, color mode);
-        // visibility is driven by the configured backgroundOpacity (0 = hide).
-        if (this.backgroundScatter !== null) {
-          this.backgroundScatter.setDisplay(next);
-          if (next.backgroundOpacity > 0) {
-            this.backgroundScatter.setVisible(true);
-            this.applyBackgroundStyle(this.backgroundScatter);
-          } else {
-            this.backgroundScatter.setVisible(false);
-          }
-        }
-        // Bg-overlay layers (legRatio / foldBack / foldOut) carry their own
-        // override display state (phase-R coloring, no mag-threshold dim, no
-        // fracT band filter). Propagate the user's yAxisMode change while
-        // preserving those overrides — without this, the overlays freeze
-        // their positions at whatever yAxisMode they were created with and
-        // appear at wrong y-coords (often off-screen) after a fracT toggle.
-        for (const layer of this.bgOverlayLayers.values()) {
-          layer.setDisplay({
-            ...next,
-            colorMode: "phase-r",
-            magThresh: Number.MAX_VALUE,
-            magThreshMax: Number.MAX_VALUE,
-            fracTRangeMin: 0,
-            fracTRangeMax: 1,
-            fracTFilterKind: "range",
-            fracTQuarterEnabled: false,
-          });
-        }
-        this.boundary.setVisible(next.showBoundary);
-        this.ariasBoundary.setVisible(next.showAriasBoundary);
-        this.imagCubeRootBoundary.setVisible(next.showImagCubeRootBoundary);
-        this.imagCubeRootSeriesBoundary.setVisible(next.showImagCubeRootSeriesBoundary);
-        this.theorem5Boundary.setVisible(next.showTheorem5Boundary);
-        this.theorem5Points.setMaxN(
-          next.showTheorem5Points ? THEOREM5_POINT_N_MAX : 0,
-          next.yAxisMode,
-        );
-        this.scorerExpansion.setYAxisMode(next.yAxisMode);
-        this.scorerExpansion.setDisplayView(next.displayView);
-        this.scorerExpansion.setVisible(next.showScorerExpansionPoints);
-        this.scorerZeros.setYAxisMode(next.yAxisMode);
-        this.scorerZeros.setDisplayView(next.displayView);
-        if (next.showScorerZeros && !prev.showScorerZeros) this.scorerZeros.reload();
-        this.scorerZeros.setVisible(next.showScorerZeros);
-        this.paulsBoundary.setVisible(next.showPaulsBoundary);
-        this.syncFracTSliceBoundary(next);
-        this.syncFracTClosedBoundary(next);
-        this.syncFracTFourierBoundary(next);
-        this.syncFracTSmoothApBoundary(next);
-        this.tAverages.setVisible(next.showTAverages);
-        this.scanFloor.setVisible(next.showScanFloor);
-        this.negTZerosRidge.setVisible(next.showNegTZerosRidge);
-        this.criticalStripGuides.setVisible(next.showCriticalStripGuides);
-        this.zetaZeros.setVisible(next.showZetaZeros);
-        this.zetaChampions.setVisible(next.showZetaChampions);
-        this.integerTGrid.setVisible(next.showIntegerTGrid);
-        if (prev.yAxisMode !== next.yAxisMode) {
-          this.zetaZeros.setYAxisMode(next.yAxisMode);
-          this.zetaChampions.setYAxisMode(next.yAxisMode);
-        }
-        // Keep the Arias solo overlay + content visibility in sync with state.
-        this.contentGroup.visible = !next.showAriasSolo;
-        if (prev.yAxisMode !== next.yAxisMode) this.ariasZeros.setYAxisMode(next.yAxisMode);
-        this.ariasZeros.setColorMode(next.colorMode);
-        this.ariasZeros.setSpectrumFeather(next.spectrumFeather);
-        this.ariasZeros.setVisible(next.showAriasSolo);
-        this.syncAkOverlays(next);
-        this.applyHarvestFamilyVisibility();
-        this.syncMainZerosVisibility();
-        if (
-          prev.showReflectedR2ps !== next.showReflectedR2ps
-          && next.showReflectedR2ps
-          && this.state.harvestFamily === "r1ps"
-        ) {
-          void this.ensureReflectedR2psLoaded().catch(() => {
-            /* fetchReflectedR2ps already recorded the error */
-          });
-        }
-        // Re-fit the viewport whenever the critical-strip toggle flips so the
-        // σ ∈ [-8, 8], T ∈ [0, 10] window kicks in (and reverts on flip-off).
-        if (
-          this.tabViewMode !== "sum"
-          && (
-            prev.showCriticalStripGuides !== next.showCriticalStripGuides
-            || prev.displayView !== next.displayView
-            || prev.fracT3dDepth !== next.fracT3dDepth
-          )
-        ) {
-          this.applyViewportFit();
-        }
-        this.syncScenePresentation();
-        if (this.tabViewMode === "sum") this.syncSumScene();
-        this.scanProgress.setRectVisible(next.showScanRect);
-        this.segmentPostProc.setVisible(next.showSegmentPostProc);
-        this.segmentRefine.setVisible(next.showSegmentRefine);
-        this.tRowHighlight.setVisible(next.showTRowHighlight);
-        if (next.showTRowHighlight) this.recomputeTRowHighlight();
-        // On yAxisMode change, rebuild curve layers and overlay geometry
-        if (prev.yAxisMode !== next.yAxisMode || prev.displayView !== next.displayView) {
-          this.rebuildCurveLayers();
-          if (this.lastSegmentPoints.length > 0) {
-            this.segmentPostProc.setPoints(this.lastSegmentPoints, next.yAxisMode);
-          }
-          if (this.lastRefinedPoints.length > 0) {
-            this.segmentRefine.setPoints(this.lastRefinedPoints, next.yAxisMode);
-          }
-        }
-        this.persistUiPrefs();
+        this.applyDisplayPatch(patch);
         ctx.requestToolboxRefresh();
       },
       onComputeTAverages: () => {
@@ -2974,8 +3268,14 @@ export class ZerosOfFModel implements VisualizationModel {
     this.boundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
     this.ariasBoundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
     this.imagCubeRootBoundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
+    this.scorerWindowLeft.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
+    this.scorerWindowRight.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
     this.imagCubeRootSeriesBoundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
     this.theorem5Boundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
+    this.braidCenter.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
+    this.leftStrand.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
+    this.strandThreeQuarter.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
+    this.averageRealPart.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
     this.paulsBoundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
     this.scanFloor.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
     this.negTZerosRidge.configureRange(sigmaMin, sigmaMax, tMin, tMax, mode);
@@ -3002,8 +3302,8 @@ export class ZerosOfFModel implements VisualizationModel {
       return;
     }
     this.fracTSliceBoundary.setTOfSigma((sigma) => fracTSliceBoundaryT(sigma, coeff));
-    this.fracTSliceBoundary.setColor(
-      quarterSpectrumHex(coeff.bin / 1000, display.spectrumFeather),
+    this.fracTSliceBoundary.setThemeColors(
+      spectrumThemeHex(coeff.bin / 1000, display.spectrumStyle, display.spectrumFeather),
     );
     const { sigmaMin, sigmaMax, tMin, tMax } = this.currentViewport;
     this.fracTSliceBoundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, display.yAxisMode);
@@ -3021,8 +3321,8 @@ export class ZerosOfFModel implements VisualizationModel {
     }
     const justOne = display.fracTJustOne;
     this.fracTClosedBoundary.setTOfSigma((sigma) => fracTClosedBoundaryT(sigma, justOne));
-    this.fracTClosedBoundary.setColor(
-      quarterSpectrumHex(fracTThousandthsBin(justOne) / 1000, display.spectrumFeather),
+    this.fracTClosedBoundary.setThemeColors(
+      spectrumThemeHex(fracTThousandthsBin(justOne) / 1000, display.spectrumStyle, display.spectrumFeather),
     );
     const { sigmaMin, sigmaMax, tMin, tMax } = this.currentViewport;
     this.fracTClosedBoundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, display.yAxisMode);
@@ -3040,8 +3340,8 @@ export class ZerosOfFModel implements VisualizationModel {
     }
     const justOne = display.fracTJustOne;
     this.fracTFourierBoundary.setTOfSigma((sigma) => fracTFourierBoundaryT(sigma, justOne));
-    this.fracTFourierBoundary.setColor(
-      quarterSpectrumHex(fracTThousandthsBin(justOne) / 1000, display.spectrumFeather),
+    this.fracTFourierBoundary.setThemeColors(
+      spectrumThemeHex(fracTThousandthsBin(justOne) / 1000, display.spectrumStyle, display.spectrumFeather),
     );
     const { sigmaMin, sigmaMax, tMin, tMax } = this.currentViewport;
     this.fracTFourierBoundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, display.yAxisMode);
@@ -3059,8 +3359,8 @@ export class ZerosOfFModel implements VisualizationModel {
     }
     const justOne = display.fracTJustOne;
     this.fracTSmoothApBoundary.setTOfSigma((sigma) => fracTSmoothApBoundaryT(sigma, justOne));
-    this.fracTSmoothApBoundary.setColor(
-      quarterSpectrumHex(fracTThousandthsBin(justOne) / 1000, display.spectrumFeather),
+    this.fracTSmoothApBoundary.setThemeColors(
+      spectrumThemeHex(fracTThousandthsBin(justOne) / 1000, display.spectrumStyle, display.spectrumFeather),
     );
     const { sigmaMin, sigmaMax, tMin, tMax } = this.currentViewport;
     this.fracTSmoothApBoundary.configureRange(sigmaMin, sigmaMax, tMin, tMax, display.yAxisMode);
@@ -3549,7 +3849,7 @@ export class ZerosOfFModel implements VisualizationModel {
 
     let manifest: Manifest;
     try {
-      const res = await fetch(`${import.meta.env.BASE_URL}zeros-of-f-imports/manifest.json`);
+      const res = await fetchStaticData(`${import.meta.env.BASE_URL}zeros-of-f-imports/manifest.json`);
       if (!res.ok) return { ok: false, message: `manifest.json HTTP ${String(res.status)} — /zeros-of-f-imports/ not being served.` };
       manifest = await res.json() as Manifest;
     } catch (e) {
@@ -3565,7 +3865,7 @@ export class ZerosOfFModel implements VisualizationModel {
     // single-allocation issues when the origin's storage is near quota.
     let buf: ArrayBuffer;
     try {
-      const res = await fetch(`${import.meta.env.BASE_URL}zeros-of-f-imports/${entry.bin}`);
+      const res = await fetchStaticData(`${import.meta.env.BASE_URL}zeros-of-f-imports/${entry.bin}`);
       if (!res.ok) return { ok: false, message: `${entry.bin} HTTP ${String(res.status)}` };
       const reader = res.body?.getReader();
       if (reader === undefined) return { ok: false, message: `${entry.bin}: no response body stream` };
@@ -4210,8 +4510,7 @@ export class ZerosOfFModel implements VisualizationModel {
     // loaded scans untouched (no clear-and-repopulate flicker).
     let layer = this.loadedScanLayers.get(scanId);
     if (layer === undefined) {
-      const forceColor = forcedColorForVariant(entry.request.variant);
-      layer = new ScanScatterLayer(this.contentGroup, this.state.display, { forceColor });
+      layer = new ScanScatterLayer(this.contentGroup, this.state.display);
       layer.setRForm(fVariantParts(entry.request.variant).rForm);
       layer.setFamily(fVariantParts(entry.request.variant).family);
       layer.setVisible(true);
@@ -4298,15 +4597,6 @@ function bgOverlayFlagKey(id: BgOverlayId): BgOverlayFlagKey {
     case "legRpsFolded": return "showBgLegRpsFolded";
     case "sum1R1ps": return "showBgSum1R1ps";
   }
-}
-
-function forcedColorForVariant(variant: FVariant): [number, number, number] | null {
-  const fam = fVariantParts(variant).family;
-  if (fam === "legRatio") return [1, 1, 0];        // yellow
-  if (fam === "legAngle") return [1, 0, 1];        // magenta
-  if (fam === "legAngleOut") return [0, 1, 1];     // cyan
-  if (fam === "sum1R1Angle") return [1, 0.55, 0];  // orange
-  return null;
 }
 
 function scanLabel(request: ScanRequest): string {

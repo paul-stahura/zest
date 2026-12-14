@@ -11,7 +11,7 @@ import {
   writeHarvestPoint,
   zerosDisplayViewPatch,
 } from "@/shared/math/zerosOfF/displayView";
-import { DEFAULT_STATE } from "@/features/zeros-of-f/types";
+import { DEFAULT_STATE, type DisplayControlsState } from "@/features/zeros-of-f/types";
 
 describe("zeros-of-f display view", () => {
   it("maps exact {T} to the just-one filter and the others to range", () => {
@@ -116,7 +116,7 @@ describe("zeros-of-f display view", () => {
     });
   });
 
-  it("recolors when the color mode or spectrum feather changes", () => {
+  it("recolors when the color mode, spectrum style, or spectrum feather changes", () => {
     const prev = DEFAULT_STATE.display;
     const next = { ...prev, colorMode: "grayscale" as const };
     expect(displayChangeNeedsScatterRebuild(prev, next)).toEqual({
@@ -124,7 +124,22 @@ describe("zeros-of-f display view", () => {
       appearance: true,
       filter: false,
     });
+    expect(displayChangeNeedsScatterRebuild(prev, { ...prev, spectrumStyle: "fade" })).toEqual({
+      layout: false,
+      appearance: true,
+      filter: false,
+    });
     expect(displayChangeNeedsScatterRebuild(prev, { ...prev, spectrumFeather: 0.05 })).toEqual({
+      layout: false,
+      appearance: true,
+      filter: false,
+    });
+  });
+
+  it("recolors when the backdrop flips between black and white", () => {
+    const prev = DEFAULT_STATE.display;
+    const next: DisplayControlsState = { ...prev, colorTheme: "white" };
+    expect(displayChangeNeedsScatterRebuild(prev, next)).toEqual({
       layout: false,
       appearance: true,
       filter: false,

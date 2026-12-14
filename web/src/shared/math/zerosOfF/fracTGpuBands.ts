@@ -1,9 +1,10 @@
 import {
+  DEFAULT_FRAC_T_QUARTERS,
   fracTDisplayFilterIsInactive,
   fracTJustOneBin,
   twinDragEngaged,
   type FracTDisplayFilter,
-  type FracTQuarterPreset,
+  type FracTQuarterMask,
 } from "@/shared/math/zerosOfF/fracTDisplayFilter";
 
 /**
@@ -52,33 +53,30 @@ export const INACTIVE_FRAC_T_BANDS: FracTGpuBands = {
   nudge: EMPTY_FRAC_T_BAND,
 };
 
-function quarterBands(preset: FracTQuarterPreset): [FracTBand, FracTBand] {
-  switch (preset) {
-    case "ends":
-      return [band(BELOW, 0.25), band(0.75, ABOVE)];
-    case "middle":
-      return [band(0.25, 0.75), EMPTY_FRAC_T_BAND];
-    case "q0":
-      return [band(BELOW, 0.25), EMPTY_FRAC_T_BAND];
-    case "q25":
-      return [band(0.25, 0.5), EMPTY_FRAC_T_BAND];
-    case "q50":
-      return [band(0.5, 0.75), EMPTY_FRAC_T_BAND];
-    case "q75":
-      return [band(0.75, ABOVE), EMPTY_FRAC_T_BAND];
-    case "q25q75":
-      return [band(0.25, 0.5), band(0.75, ABOVE)];
-    case "q0q50":
-      return [band(BELOW, 0.25), band(0.5, 0.75)];
-    case "thirdsBetween":
-      return [band(0.333, 0.666), EMPTY_FRAC_T_BAND];
-    case "thirdsOutside":
-      return [band(BELOW, 0.333, false, true), band(0.666, ABOVE, true, false)];
-    default: {
-      const unreachable: never = preset;
-      return unreachable;
+/**
+ * Merge checked quarters into at most two intervals. Neighbors share an
+ * endpoint, so a run of boxes is one closed band. Two gaps is the most a
+ * subset of four adjacent quarters can make.
+ */
+function quarterBands(mask: FracTQuarterMask): [FracTBand, FracTBand] {
+  const on = [mask.q0, mask.q25, mask.q50, mask.q75];
+  const loOf = [BELOW, 0.25, 0.5, 0.75];
+  const hiOf = [0.25, 0.5, 0.75, ABOVE];
+  const runs: FracTBand[] = [];
+  let i = 0;
+  while (i < 4) {
+    if (on[i] !== true) {
+      i += 1;
+      continue;
     }
+    const start = i;
+    while (i < 4 && on[i] === true) i += 1;
+    const lo = loOf[start];
+    const hi = hiOf[i - 1];
+    if (lo === undefined || hi === undefined) continue;
+    runs.push(band(lo, hi));
   }
+  return [runs[0] ?? EMPTY_FRAC_T_BAND, runs[1] ?? EMPTY_FRAC_T_BAND];
 }
 
 function justOneBand(justOne: number, digits: 1 | 2 | 3 | 4): FracTBand {
@@ -109,7 +107,7 @@ export function fracTGpuBands(filter: FracTDisplayFilter, twinDrag: boolean): Fr
     };
   }
   if (filter.quarterEnabled === true) {
-    const [first, second] = quarterBands(filter.quarterPreset ?? "ends");
+    const [first, second] = quarterBands(filter.quarters ?? DEFAULT_FRAC_T_QUARTERS);
     return { active: true, first, second, nudge: EMPTY_FRAC_T_BAND };
   }
   if (filter.rangeMode === "outside") {

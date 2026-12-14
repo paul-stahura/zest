@@ -11,17 +11,23 @@ import { FracTHistogramPanel } from "@/features/zeros-of-f/controls/FracTHistogr
 import { FracTSliceCoeffPanel } from "@/features/zeros-of-f/controls/FracTSliceCoeffPanel";
 import { OverlaySetsPanel } from "@/features/zeros-of-f/controls/OverlaySetsPanel";
 import { PACKED_OVERLAY_ROW_COUNTS, type OverlayRowCounts } from "@/features/zeros-of-f/overlaySets";
+import { zeroSetClearPatch } from "@/features/zeros-of-f/zeroSetGrid";
+import { ZERO_SET_REGIONS } from "@/features/zeros-of-f/zeroSetRegions";
 import { FracTJustOneDigitsControl } from "@/features/zeros-of-f/controls/FracTJustOneDigitsControl";
 import { FracTJustOneSlider } from "@/features/zeros-of-f/controls/FracTJustOneSlider";
-import { FracTQuarterRadios } from "@/features/zeros-of-f/controls/FracTQuarterRadios";
+import { FracTQuarterChecks } from "@/features/zeros-of-f/controls/FracTQuarterChecks";
 import { FracTRangeSlider } from "@/features/zeros-of-f/controls/FracTRangeSlider";
 import { SpectrumBar } from "@/features/zeros-of-f/controls/SpectrumBar";
 import { TwoSideToggle } from "@/features/zeros-of-f/controls/TwoSideToggle";
+import { inkCss, readableCss } from "@/features/zeros-of-f/colorTheme";
 import {
   DEFAULT_SUM_VIEW_CONTROLS,
   type ScanControlsState,
   type DisplayControlsState,
+  type ImaginaryUnits,
+  type SpectrumStyle,
   type SumViewControlsState,
+  type ZerosColorTheme,
   type ZerosTabViewMode,
 } from "@/features/zeros-of-f/types";
 import { clampLastLinksCount } from "@/shared/math/bigSigmaSpiral";
@@ -39,7 +45,7 @@ import {
 import {
   clampSpectrumFeather,
   MAX_SPECTRUM_FEATHER,
-  quarterSpectrumCss,
+  spectrumCss,
 } from "@/features/zeros-of-f/fracToHue";
 import { fracTThousandthsBin } from "@/shared/math/zerosOfF/fracTDisplayFilter";
 import { fracTFourierBoundaryLabel } from "@/shared/math/zerosOfF/fracTFourierBoundary";
@@ -53,6 +59,31 @@ import type { ToolboxControl, ToolboxSection } from "@/shared/visualization/cont
 
 const SUM_VIEW_INTEGER_T_MAX = 350_000;
 const SUM_VIEW_INDEX_MAX = SUM_VIEW_INTEGER_T_MAX + 1 - 1e-9;
+/** The reflected R2ps dots' tint. */
+const REFLECTED_R2PS_LABEL_HEX = 0x5aa0ff;
+/** Packed colors of the Boundaries marks, the same values the layers draw. */
+const BRAID_LINE_HEX = 0x39ff14;
+const LEFT_STRAND_LINE_HEX = 0x19fcb1;
+const STRAND34_LINE_HEX = 0xfcb819;
+const PAULS_LINE_HEX = 0xffb347;
+const PI_BOUNDARY_HEX = 0xff5577;
+const ARIAS_LINE_HEX = 0x33d6ff;
+const IMAG_CUBE_ROOT_HEX = 0xccff66;
+const SCORER_WINDOW_HEX = 0x66aaff;
+const THEOREM5_LINE_HEX = 0xff44dd;
+const AVERAGE_REAL_PART_HEX = 0xb388ff;
+/** Gold of the leftmost resonance. The point toggles also draw a second color. */
+const LOWER_RESONANCE_HEX = 0xffd24a;
+
+/** The {T} boundaries are drawn in the spectrum color of the chosen {T}. The label takes that color when the row is hovered or the toggle is on. */
+function fracTBoundaryLabelColor(display: DisplayControlsState): string {
+  return spectrumCss(
+    fracTThousandthsBin(display.fracTJustOne) / 1000,
+    display.spectrumStyle,
+    display.spectrumFeather,
+    display.colorTheme,
+  );
+}
 
 /**
  * Arguments kept compatible with {@link ZerosOfFModel.getToolboxContributions}.
@@ -110,28 +141,30 @@ export interface ToolboxBuildArgs {
 /** Which extras sit under Color / {T} on the Display accordion. */
 export type DisplayAccordionOptions = {
   include3d: boolean;
-  includeYAxis: boolean;
   /** Zeros-of-f only. Big Sigma has its own hover label. */
   includeZeroHover?: boolean;
-  /** Zeros-of-f only: feather slider above the quarter-band spectrum bar. */
-  includeSpectrumFeather?: boolean;
+  /**
+   * Zeros-of-f only: the stark/fade spectrum switch, the feather slider
+   * that only stark uses, and the zeros-of-f spectrum bar under them.
+   */
+  includeSpectrumStyle?: boolean;
 };
 
 /** Big Sigma: planar {T} filter only. */
 export const BIG_SIGMA_DISPLAY_ACCORDION_OPTIONS: DisplayAccordionOptions = {
   include3d: false,
-  includeYAxis: false,
 };
 
 /**
  * Display accordion body shared by zeros-of-f and Big Sigma.
- * Big Sigma drops Y-axis and 3D.
+ * Big Sigma drops 3D. Zeros-of-f keeps its Y-axis dropdown in Display Misc.
  */
 export function buildDisplayAccordionControls(
   display: DisplayControlsState,
   onDisplayChange: (patch: Partial<DisplayControlsState>) => void,
   options: DisplayAccordionOptions,
 ): ToolboxControl[] {
+  const zerosSpectrum = options.includeSpectrumStyle === true && display.colorMode === "spectrum";
   const viewOptions = options.include3d
     ? [
       { label: "all zeros with an exact {T}", value: "exactFracT" },
@@ -153,21 +186,6 @@ export function buildDisplayAccordionControls(
       max: 2,
       step: 0.05,
       onChange: (depth: number) => onDisplayChange({ fracT3dDepth: depth }),
-    });
-  } else if (options.includeYAxis && display.displayView !== "fracT3d") {
-    viewExtras.push({
-      kind: "select",
-      id: "y-axis-mode",
-      label: "Y-axis",
-      value: display.yAxisMode,
-      options: [
-        { label: "T (raw)", value: "T" },
-        { label: "frac(T)", value: "fracT" },
-      ],
-      onChange: (v: string) => {
-        const mode: "T" | "fracT" = v === "fracT" ? "fracT" : "T";
-        onDisplayChange({ yAxisMode: mode });
-      },
     });
   }
   const controls: ToolboxControl[] = [
@@ -201,7 +219,22 @@ export function buildDisplayAccordionControls(
         onDisplayChange({ colorMode: mode });
       },
     },
-    ...(options.includeSpectrumFeather === true && display.colorMode === "spectrum"
+    ...(zerosSpectrum
+      ? [{
+        kind: "custom" as const,
+        id: "spectrum-style-toggle",
+        render: () => createElement(TwoSideToggle<SpectrumStyle>, {
+          label: "spectrum",
+          leftValue: "stark",
+          rightValue: "fade",
+          leftLabel: "stark",
+          rightLabel: "fade",
+          value: display.spectrumStyle,
+          onChange: (spectrumStyle: SpectrumStyle) => onDisplayChange({ spectrumStyle }),
+        }),
+      }]
+      : []),
+    ...(zerosSpectrum && display.spectrumStyle === "stark"
       ? [{
         kind: "number" as const,
         id: "spectrum-feather",
@@ -221,8 +254,12 @@ export function buildDisplayAccordionControls(
         display.colorMode === "spectrum"
           ? createElement(
             SpectrumBar,
-            options.includeSpectrumFeather === true
-              ? { feather: display.spectrumFeather }
+            options.includeSpectrumStyle === true
+              ? {
+                style: display.spectrumStyle,
+                feather: display.spectrumFeather,
+                colorTheme: display.colorTheme,
+              }
               : {},
           )
           : null,
@@ -284,13 +321,15 @@ export function buildDisplayAccordionControls(
       id: "frac-t-quarter",
       render: () => display.displayView === "exactFracT"
         ? null
-        : createElement(FracTQuarterRadios, {
+        : createElement(FracTQuarterChecks, {
           enabled: display.fracTQuarterEnabled,
-          preset: display.fracTQuarterPreset,
+          quarters: display.fracTQuarters,
+          spectrumStyle: display.spectrumStyle,
+          colorTheme: display.colorTheme,
           onEnabledChange: (enabled: boolean) =>
             onDisplayChange({ fracTQuarterEnabled: enabled }),
-          onPresetChange: (preset) =>
-            onDisplayChange({ fracTQuarterPreset: preset }),
+          onQuartersChange: (quarters) =>
+            onDisplayChange({ fracTQuarters: quarters }),
         }),
     },
     ...viewExtras,
@@ -457,7 +496,7 @@ function buildSumControlsSection(args: ToolboxBuildArgs): ToolboxSection {
         kind: "toggle",
         id: "sum-show-r1ak",
         label: args.harvestFamily === "siegel" ? "R1ak" : "R1ps",
-        labelColor: "#ffffff",
+        labelColor: inkCss(1),
         value: sum.showR1ak,
         onChange: (v: boolean) => setSum({ showR1ak: v }),
       },
@@ -491,30 +530,6 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
   const huntCloud = !isSiegelZerosHarvest(args.harvestFamily);
   const sections: ToolboxSection[] = [
     {
-      id: "view-mode",
-      contributorId: "zeros-of-f:view-mode",
-      title: "",
-      bare: true,
-      order: 0,
-      controls: [
-        {
-          kind: "custom",
-          id: "zeros-sum-view-toggle",
-          render: () => createElement(TwoSideToggle<ZerosTabViewMode>, {
-            label: "",
-            leftValue: "zeros",
-            rightValue: "sum",
-            leftLabel: "zeros view",
-            rightLabel: "sum view",
-            value: tabViewMode,
-            onChange: (mode: ZerosTabViewMode) => {
-              args.onTabViewModeChange?.(mode);
-            },
-          }),
-        },
-      ],
-    },
-    {
       id: "harvest-family",
       contributorId: "zeros-of-f:harvest-family",
       title: "",
@@ -544,13 +559,13 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
     contributorId: "zeros-of-f:display",
     title: "Display",
     order: 2,
+    defaultCollapsed: false,
     controls: buildDisplayAccordionControls(args.display, args.onDisplayChange, {
       include3d: true,
-      includeYAxis: true,
       includeZeroHover: true,
-      includeSpectrumFeather: true,
+      includeSpectrumStyle: true,
     }),
-  });
+  }, buildDisplayMiscSection(args));
   const toggles = buildTogglesSection(args);
   if (huntCloud) {
     sections.push({
@@ -571,12 +586,60 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
       contributorId: "zeros-of-f:boundaries",
       title: "Boundaries",
       order: 2.01,
-      defaultCollapsed: false,
+      defaultCollapsed: true,
       controls: [
+        {
+          kind: "toggle",
+          id: "show-braid-center",
+          label: "braid σ(T) = −1.36032 T^0.498 (ln T)^0.710 + 0.2905 T^0.245 sin(4.837 √T + 0.592) − 3.389",
+          activeLabelColor: readableCss(args.display.colorTheme, BRAID_LINE_HEX),
+          alignedLines: {
+            lead: "braid σ(T) = ",
+            lines: [
+              "−1.36032 T^0.498 (ln T)^0.710",
+              "+ 0.2905 T^0.245 sin(4.837 √T + 0.592) − 3.389",
+            ],
+          },
+          value: args.display.showBraidCenter,
+          onChange: (v) => args.onDisplayChange({ showBraidCenter: v }),
+        },
+        {
+          kind: "toggle",
+          id: "show-left-strand",
+          label: "left strand σ(T) = −0.81971 t^1/3 + 1.2986 t^1/6 − 0.277 + 17400/(T+6000) sin(4.2 √T + 10 T^0.14 − 2.78), t = I(T)",
+          activeLabelColor: readableCss(args.display.colorTheme, LEFT_STRAND_LINE_HEX),
+          alignedLines: {
+            lead: "left strand ",
+            lines: [
+              "σ(T) = −0.81971 t^1/3 + 1.2986 t^1/6",
+              "− 0.277 + 17400/(T+6000)",
+              "× sin(4.2 √T + 10 T^0.14 − 2.78), t = I(T)",
+            ],
+          },
+          value: args.display.showLeftStrand,
+          onChange: (v) => args.onDisplayChange({ showLeftStrand: v }),
+        },
+        {
+          kind: "toggle",
+          id: "show-strand-three-quarter",
+          label: "strand 3/4 σ(T) = −0.81979 t^1/3 − 1.2952 t^1/6 − 1.037 + 12300/(T+11000) sin(4.2 √T + 10 T^0.14 + 0.30), t = I(T)",
+          activeLabelColor: readableCss(args.display.colorTheme, STRAND34_LINE_HEX),
+          alignedLines: {
+            lead: "strand 3/4 ",
+            lines: [
+              "σ(T) = −0.81979 t^1/3 − 1.2952 t^1/6",
+              "− 1.037 + 12300/(T+11000)",
+              "× sin(4.2 √T + 10 T^0.14 + 0.30), t = I(T)",
+            ],
+          },
+          value: args.display.showStrandThreeQuarter,
+          onChange: (v) => args.onDisplayChange({ showStrandThreeQuarter: v }),
+        },
         {
           kind: "toggle",
           id: "show-pauls-boundary",
           label: "T = 0.173 · |σ|^{1.61}",
+          activeLabelColor: readableCss(args.display.colorTheme, PAULS_LINE_HEX),
           value: args.display.showPaulsBoundary,
           onChange: (v) => args.onDisplayChange({ showPaulsBoundary: v }),
         },
@@ -586,14 +649,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           label: args.display.showFracTSliceBoundary
             ? fracTSliceBoundaryLabel(args.display.fracTJustOne)
             : "{T} boundary",
-          ...(args.display.showFracTSliceBoundary
-            ? {
-              labelColor: quarterSpectrumCss(
-                fracTThousandthsBin(args.display.fracTJustOne) / 1000,
-                args.display.spectrumFeather,
-              ),
-            }
-            : {}),
+          activeLabelColor: fracTBoundaryLabelColor(args.display),
           value: args.display.showFracTSliceBoundary,
           onChange: (v) => args.onDisplayChange({ showFracTSliceBoundary: v }),
         },
@@ -603,14 +659,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           label: args.display.showFracTClosedBoundary
             ? fracTClosedBoundaryLabel(args.display.fracTJustOne)
             : "{T} formula",
-          ...(args.display.showFracTClosedBoundary
-            ? {
-              labelColor: quarterSpectrumCss(
-                fracTThousandthsBin(args.display.fracTJustOne) / 1000,
-                args.display.spectrumFeather,
-              ),
-            }
-            : {}),
+          activeLabelColor: fracTBoundaryLabelColor(args.display),
           value: args.display.showFracTClosedBoundary,
           onChange: (v) => args.onDisplayChange({ showFracTClosedBoundary: v }),
         },
@@ -620,14 +669,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           label: args.display.showFracTFourierBoundary
             ? fracTFourierBoundaryLabel(args.display.fracTJustOne)
             : "{T} Fourier",
-          ...(args.display.showFracTFourierBoundary
-            ? {
-              labelColor: quarterSpectrumCss(
-                fracTThousandthsBin(args.display.fracTJustOne) / 1000,
-                args.display.spectrumFeather,
-              ),
-            }
-            : {}),
+          activeLabelColor: fracTBoundaryLabelColor(args.display),
           value: args.display.showFracTFourierBoundary,
           onChange: (v) => args.onDisplayChange({ showFracTFourierBoundary: v }),
         },
@@ -637,14 +679,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           label: args.display.showFracTSmoothApBoundary
             ? fracTSmoothApBoundaryLabel(args.display.fracTJustOne)
             : "T = a(ϑ) · |σ|^{p(ϑ)}",
-          ...(args.display.showFracTSmoothApBoundary
-            ? {
-              labelColor: quarterSpectrumCss(
-                fracTThousandthsBin(args.display.fracTJustOne) / 1000,
-                args.display.spectrumFeather,
-              ),
-            }
-            : {}),
+          activeLabelColor: fracTBoundaryLabelColor(args.display),
           value: args.display.showFracTSmoothApBoundary,
           onChange: (v) => args.onDisplayChange({ showFracTSmoothApBoundary: v }),
         },
@@ -652,6 +687,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           kind: "toggle",
           id: "show-boundary",
           label: "π-boundary: T = ((|σ| + 2π)/π)^(1/0.62)",
+          activeLabelColor: readableCss(args.display.colorTheme, PI_BOUNDARY_HEX),
           value: args.display.showBoundary,
           onChange: (v) => args.onDisplayChange({ showBoundary: v }),
         },
@@ -659,6 +695,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           kind: "toggle",
           id: "show-arias-boundary",
           label: "Arias: −σ = 2.2 · T^(2/3)",
+          activeLabelColor: readableCss(args.display.colorTheme, ARIAS_LINE_HEX),
           value: args.display.showAriasBoundary,
           onChange: (v) => args.onDisplayChange({ showAriasBoundary: v }),
         },
@@ -666,13 +703,23 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           kind: "toggle",
           id: "show-imag-cube-root-boundary",
           label: "σ = −0.81975 · t^(1/3)",
+          activeLabelColor: readableCss(args.display.colorTheme, IMAG_CUBE_ROOT_HEX),
           value: args.display.showImagCubeRootBoundary,
           onChange: (v) => args.onDisplayChange({ showImagCubeRootBoundary: v }),
         },
         {
           kind: "toggle",
+          id: "show-scorer-window",
+          label: "Scorer line −0.9 t^(1/3) < σ < −0.5 t^(1/3)",
+          activeLabelColor: readableCss(args.display.colorTheme, SCORER_WINDOW_HEX),
+          value: args.display.showScorerWindow,
+          onChange: (v) => args.onDisplayChange({ showScorerWindow: v }),
+        },
+        {
+          kind: "toggle",
           id: "show-imag-cube-root-series-boundary",
           label: "σ = −0.81975 · t^(1/3) − 1.3 · t^(1/6) − 0.57",
+          activeLabelColor: inkCss(1),
           value: args.display.showImagCubeRootSeriesBoundary,
           onChange: (v) => args.onDisplayChange({ showImagCubeRootSeriesBoundary: v }),
         },
@@ -680,6 +727,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           kind: "toggle",
           id: "show-theorem5-boundary",
           label: "Thm 5: −σ = 0.81974·t^(1/3) + 1.30445·t^(1/6) + 0.57973",
+          activeLabelColor: readableCss(args.display.colorTheme, THEOREM5_LINE_HEX),
           value: args.display.showTheorem5Boundary,
           onChange: (v) => args.onDisplayChange({ showTheorem5Boundary: v }),
         },
@@ -687,6 +735,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           kind: "toggle",
           id: "show-theorem5-points",
           label: "ρ_N^(ν), both resonances, N = 1…4000",
+          activeLabelColor: readableCss(args.display.colorTheme, LOWER_RESONANCE_HEX),
           value: args.display.showTheorem5Points,
           onChange: (v) => args.onDisplayChange({ showTheorem5Points: v }),
         },
@@ -694,6 +743,7 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           kind: "toggle",
           id: "show-scorer-expansion-points",
           label: "s_N,± (eq. 37), n = 1, 2, 3, N = 1…4000",
+          activeLabelColor: readableCss(args.display.colorTheme, LOWER_RESONANCE_HEX),
           value: args.display.showScorerExpansionPoints,
           onChange: (v) => args.onDisplayChange({ showScorerExpansionPoints: v }),
         },
@@ -701,33 +751,30 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
           kind: "toggle",
           id: "show-scorer-zeros",
           label: scorerZerosLabel(args.scorerZeroCounts ?? null),
+          activeLabelColor: readableCss(args.display.colorTheme, LOWER_RESONANCE_HEX),
           value: args.display.showScorerZeros,
           onChange: (v) => args.onDisplayChange({ showScorerZeros: v }),
         },
+        {
+          kind: "toggle",
+          id: "show-average-real-part",
+          label: "average real part σ = −log 2 / log(t/2πe)",
+          activeLabelColor: readableCss(args.display.colorTheme, AVERAGE_REAL_PART_HEX),
+          value: args.display.showAverageRealPart,
+          onChange: (v) => args.onDisplayChange({ showAverageRealPart: v }),
+        },
       ],
-    },
-    {
-      id: "overlay-sets",
-      contributorId: "zeros-of-f:overlay-sets",
-      title: "Zero sets",
-      order: 2.02,
-      defaultCollapsed: false,
-      CustomPanel: () =>
-        createElement(OverlaySetsPanel, {
-          display: args.display,
-          counts: args.overlayRowCounts ?? PACKED_OVERLAY_ROW_COUNTS,
-          onDisplayChange: args.onDisplayChange,
-        }),
     },
     {
       id: "frac-t-slice-coeff",
       contributorId: "zeros-of-f:frac-t-slice-coeff",
       title: "{T} fit a, p",
       order: 2.04,
-      defaultCollapsed: false,
+      defaultCollapsed: true,
       CustomPanel: () =>
         createElement(FracTSliceCoeffPanel, {
           justOne: args.display.fracTJustOne,
+          colorTheme: args.display.colorTheme,
         }),
     },
     {
@@ -739,10 +786,125 @@ export function buildToolboxSections(args: ToolboxBuildArgs): ToolboxSection[] {
       CustomPanel: FracTHistogramPanel,
     },
     toggles,
+    {
+      id: "overlay-sets",
+      contributorId: "zeros-of-f:overlay-sets",
+      title: "Zero sets",
+      order: 4,
+      defaultCollapsed: true,
+      CustomPanel: () =>
+        createElement(OverlaySetsPanel, {
+          display: args.display,
+          counts: args.overlayRowCounts ?? PACKED_OVERLAY_ROW_COUNTS,
+          onDisplayChange: args.onDisplayChange,
+        }),
+    },
   ];
 }
 
-/** Bottom accordion. Reflected R2ps is an R1ps-only overlay. */
+/**
+ * Display Misc accordion, right under Display: Clear all turns every zero set
+ * off, the same as the button in Zero sets. Under it, the zeros view / sum view
+ * switch in every layout, then the Y-axis dropdown, the units of its labels,
+ * the black / white backdrop, and the zero count printed on each Zero-sets
+ * region. The 3D view draws no Y ticks, so it keeps only the switch and the
+ * backdrop; frac(T) has no t, so the units toggle needs raw T. The regions are
+ * drawn only for Siegel's f(s) in the zeros view on the raw T axis, so the count
+ * toggle is offered only there.
+ */
+function buildDisplayMiscSection(args: ToolboxBuildArgs): ToolboxSection {
+  const tabViewMode: ZerosTabViewMode = args.tabViewMode ?? "zeros";
+  const controls: ToolboxControl[] = [{
+    kind: "action",
+    id: "display-misc-clear-all",
+    label: "Clear all",
+    run: () => {
+      args.onDisplayChange(zeroSetClearPatch(ZERO_SET_REGIONS));
+    },
+  }, {
+    kind: "custom",
+    id: "zeros-sum-view-toggle",
+    render: () => createElement(TwoSideToggle<ZerosTabViewMode>, {
+      label: "",
+      leftValue: "zeros",
+      rightValue: "sum",
+      leftLabel: "zeros view",
+      rightLabel: "sum view",
+      value: tabViewMode,
+      onChange: (mode: ZerosTabViewMode) => {
+        args.onTabViewModeChange?.(mode);
+      },
+    }),
+  }];
+  if (args.display.displayView !== "fracT3d") {
+    controls.push({
+      kind: "select",
+      id: "y-axis-mode",
+      label: "Y-axis",
+      value: args.display.yAxisMode,
+      options: [
+        { label: "T (raw)", value: "T" },
+        { label: "frac(T)", value: "fracT" },
+      ],
+      onChange: (v: string) => {
+        const mode: "T" | "fracT" = v === "fracT" ? "fracT" : "T";
+        args.onDisplayChange({ yAxisMode: mode });
+      },
+    });
+    if (args.display.yAxisMode === "T") {
+      controls.push({
+        kind: "custom",
+        id: "imaginary-units-toggle",
+        render: () => createElement(TwoSideToggle<ImaginaryUnits>, {
+          label: "imaginary units",
+          leftValue: "T",
+          rightValue: "t",
+          leftLabel: "T",
+          rightLabel: "t",
+          value: args.display.imaginaryUnits,
+          onChange: (imaginaryUnits: ImaginaryUnits) => args.onDisplayChange({ imaginaryUnits }),
+        }),
+      });
+    }
+  }
+  controls.push({
+    kind: "custom",
+    id: "color-theme-toggle",
+    render: () => createElement(TwoSideToggle<ZerosColorTheme>, {
+      label: "Background color",
+      leftValue: "black",
+      rightValue: "white",
+      leftLabel: "black",
+      rightLabel: "white",
+      value: args.display.colorTheme,
+      onChange: (colorTheme: ZerosColorTheme) => args.onDisplayChange({ colorTheme }),
+    }),
+  });
+  if (
+    tabViewMode === "zeros"
+    && isSiegelZerosHarvest(args.harvestFamily)
+    && args.display.yAxisMode === "T"
+    && args.display.displayView !== "fracT3d"
+  ) {
+    controls.push({
+      kind: "toggle",
+      id: "show-zero-set-counts",
+      label: "display zero counts for each region",
+      value: args.display.showZeroSetCounts,
+      onChange: (v) => args.onDisplayChange({ showZeroSetCounts: v }),
+    });
+  }
+  return {
+    id: "display-misc",
+    contributorId: "zeros-of-f:display-misc",
+    title: "Display Misc",
+    order: 2.005,
+    defaultCollapsed: true,
+    controls,
+  };
+}
+
+/** Toggles accordion. Reflected R2ps is an R1ps-only overlay. */
 function buildTogglesSection(args: ToolboxBuildArgs): ToolboxSection {
   const controls: ToolboxControl[] = [];
   if (args.harvestFamily === "r1ps") {
@@ -750,7 +912,7 @@ function buildTogglesSection(args: ToolboxBuildArgs): ToolboxSection {
       kind: "toggle",
       id: "show-reflected-r2ps",
       label: "reflected R2ps",
-      labelColor: "#5aa0ff",
+      labelColor: readableCss(args.display.colorTheme, REFLECTED_R2PS_LABEL_HEX),
       value: args.display.showReflectedR2ps,
       onChange: (v) => args.onDisplayChange({ showReflectedR2ps: v }),
     });
@@ -778,6 +940,7 @@ function buildTogglesSection(args: ToolboxBuildArgs): ToolboxSection {
     contributorId: "zeros-of-f:toggles",
     title: "Toggles",
     order: 3,
+    defaultCollapsed: true,
     controls,
   };
 }

@@ -1,5 +1,8 @@
 import { ZerosOfFModel } from "@/features/zeros-of-f/zerosOfFModel";
 import { DEFAULT_STATE } from "@/features/zeros-of-f/types";
+import { MAIN_ZEROS_COUNT, PACKED_OVERLAY_ROW_COUNTS } from "@/features/zeros-of-f/overlaySets";
+import { zeroSetKeyId } from "@/features/zeros-of-f/zeroSetGrid";
+import { ZERO_SET_REGIONS, zeroSetTotalCount } from "@/features/zeros-of-f/zeroSetRegions";
 import { encodeCommittedScanBin } from "@/shared/io/committedScanBin";
 import {
   CURRENT_SCAN_RESULT_SCHEMA_VERSION,
@@ -294,13 +297,11 @@ describe("ZerosOfFModel", () => {
       expect(s.display.showBoundary).toBe(DEFAULT_STATE.display.showBoundary);
       expect(s.display.showSigmaNeg500ToNeg400).toBe(false);
       expect(s.display.showMainZeros).toBe(true);
-      expect(s.display.showAboveCurveZeros).toBe(true);
+      expect(s.display.showAboveCurveZeros).toBe(false);
       expect(s.display.showHoverInfo).toBe(false);
       expect(s.display.showT3900To3925SigmaLt0).toBe(false);
       expect(s.display.showT398To3900SigmaNeg50ToNeg10).toBe(false);
       expect(s.display.showAkZerosSigmaGtNeg50).toBe(false);
-      expect(s.display.showR1akNearStrip).toBe(false);
-      expect(s.display.showR1akStripTo300).toBe(false);
     } finally {
       model.dispose();
     }
@@ -346,6 +347,41 @@ describe("ZerosOfFModel", () => {
         backgroundOpacity: 0,
         backgroundSizeMult: 1.5,
       });
+    } finally {
+      model.dispose();
+    }
+  });
+
+  it("starts on the main f(s) catalog even when a saved session had every zero set on", () => {
+    window.localStorage.setItem("zerosOfFUiState", JSON.stringify({
+      ...DEFAULT_STATE,
+      harvestFamily: "r1ps",
+      display: {
+        ...DEFAULT_STATE.display,
+        showMainZeros: false,
+        showAboveCurveZeros: true,
+        showAkFsZerosMain5T3950: true,
+        showAkFsZerosMain5Redo0: true,
+        showAkFsZerosMain5T45000: true,
+        showAkFsZerosT300kS3400: true,
+        showT3950To3975Sigma0To1: true,
+        showReflectedR2ps: true,
+        colorMode: "grayscale",
+      },
+    }));
+    const model = new ZerosOfFModel();
+    try {
+      const s = model.getSerializableState();
+      expect(s.harvestFamily).toBe("siegel");
+      expect(s.display.showMainZeros).toBe(true);
+      expect(s.display.showAboveCurveZeros).toBe(false);
+      expect(s.display.showAkFsZerosMain5T3950).toBe(false);
+      expect(s.display.showAkFsZerosMain5Redo0).toBe(false);
+      expect(s.display.showAkFsZerosMain5T45000).toBe(false);
+      expect(s.display.showAkFsZerosT300kS3400).toBe(false);
+      expect(s.display.showT3950To3975Sigma0To1).toBe(false);
+      expect(s.display.showReflectedR2ps).toBe(false);
+      expect(s.display.colorMode).toBe("grayscale");
     } finally {
       model.dispose();
     }
@@ -437,13 +473,12 @@ describe("ZerosOfFModel", () => {
     }
   });
 
-  it("puts the view-mode toggle and harvest-family dropdown first and drops Siegel accordions for R1ps", () => {
+  it("puts the harvest-family dropdown first and drops Siegel accordions for R1ps", () => {
     const model = new ZerosOfFModel();
     try {
       const start = model.getToolboxContributions(makeToolboxContext(model));
-      expect(start[0]?.id).toBe("view-mode");
-      expect(start[1]?.id).toBe("harvest-family");
-      const family = start[1]?.controls?.find((control) => control.id === "harvest-family");
+      expect(start[0]?.id).toBe("harvest-family");
+      const family = start[0]?.controls?.find((control) => control.id === "harvest-family");
       if (family?.kind !== "select") throw new Error("harvest-family select was not found");
       expect(family.options.map((option) => option.label)).toEqual([
         "Siegel's f(s)",
@@ -455,12 +490,85 @@ describe("ZerosOfFModel", () => {
       expect(model.getSerializableState().harvestFamily).toBe("r1ps");
       const r1ps = model.getToolboxContributions(makeToolboxContext(model));
       expect(r1ps.map((section) => section.id)).toEqual([
-        "view-mode",
         "harvest-family",
         "display",
+        "display-misc",
         "frac-t-histogram",
         "toggles",
       ]);
+    } finally {
+      model.dispose();
+    }
+  });
+
+  it("hands the count labels every Zero-sets region, but only while their toggle is on", () => {
+    const model = new ZerosOfFModel();
+    try {
+      expect(model.getZeroSetCountScene().targets).toEqual([]);
+      model.restoreSerializableState({
+        ...DEFAULT_STATE,
+        display: { ...DEFAULT_STATE.display, showZeroSetCounts: true },
+      });
+      const scene = model.getZeroSetCountScene();
+      const targets = scene.targets;
+      expect(targets.map((target) => target.id)).toEqual(ZERO_SET_REGIONS.map((region) => zeroSetKeyId(region.key)));
+      const main = targets.find((target) => target.id === "mainZeros");
+      expect(main?.shown).toBe(true);
+      expect(main?.count).toBe(MAIN_ZEROS_COUNT);
+      expect(main?.column).toBe("left");
+      expect(main?.corners).toHaveLength(4);
+      const above = targets.find((target) => target.id === "aboveCurve");
+      expect(above?.shown).toBe(false);
+      expect(above?.column).toBe("left");
+      expect(Number.isFinite(scene.columnLeft)).toBe(true);
+    } finally {
+      model.dispose();
+    }
+  });
+
+  it("totals every Zero-sets region for Siegel's f(s) and has no total for a hunt cloud", () => {
+    const model = new ZerosOfFModel();
+    try {
+      expect(model.getZeroSetTotal()).toBe(zeroSetTotalCount(ZERO_SET_REGIONS, PACKED_OVERLAY_ROW_COUNTS));
+      const sections = model.getToolboxContributions(makeToolboxContext(model));
+      const family = sections
+        .find((section) => section.id === "harvest-family")
+        ?.controls?.find((control) => control.id === "harvest-family");
+      if (family?.kind !== "select") throw new Error("harvest-family select was not found");
+      family.onChange("r1ps");
+      expect(model.getZeroSetTotal()).toBeNull();
+    } finally {
+      model.dispose();
+    }
+  });
+
+  it("turns the page white for a restored white backdrop and back to black on dispose", () => {
+    const root = document.documentElement;
+    const model = new ZerosOfFModel();
+    try {
+      expect(root.classList.contains("light-theme")).toBe(false);
+      model.restoreSerializableState({
+        ...DEFAULT_STATE,
+        display: { ...DEFAULT_STATE.display, colorTheme: "white" },
+      });
+      expect(root.classList.contains("light-theme")).toBe(true);
+      expect(root.style.getPropertyValue("--zof-ink-rgb")).toBe("17, 17, 17");
+    } finally {
+      model.dispose();
+    }
+    expect(root.classList.contains("light-theme")).toBe(false);
+    expect(root.style.getPropertyValue("--zof-ink-rgb")).toBe("");
+  });
+
+  it("starts white after a reload when the saved UI settings chose white", () => {
+    window.localStorage.setItem("zerosOfFUiState", JSON.stringify({
+      ...DEFAULT_STATE,
+      display: { ...DEFAULT_STATE.display, colorTheme: "white" },
+    }));
+    const model = new ZerosOfFModel();
+    try {
+      expect(model.getSerializableState().display.colorTheme).toBe("white");
+      expect(document.documentElement.classList.contains("light-theme")).toBe(true);
     } finally {
       model.dispose();
     }

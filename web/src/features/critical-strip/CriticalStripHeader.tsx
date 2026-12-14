@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { SpaceMode } from "@/features/critical-strip/criticalStripTypes";
-import { CRITICAL_STRIP_MANIFEST } from "@/features/critical-strip/criticalStripPointSetManifest";
+import {
+  CRITICAL_STRIP_GROUPS,
+  labelParts,
+  POINT_SET_GROUP_ROWS,
+  type PointSetGroup,
+} from "@/features/critical-strip/criticalStripPointSetManifest";
 
 type Props = {
   totalPoints: number;
@@ -12,13 +17,11 @@ type Props = {
   selectedSetIds: Set<string>;
   loadingIds: Set<string>;
   onToggleSet: (id: string) => void;
-  ariasExclusive: boolean;
-  ariasLoading: boolean;
-  onToggleArias: () => void;
 };
 
 /**
- * Header bar for the critical strip panel: point set dropdown, total count, toggles.
+ * Header bar for the critical strip panel: rows of point set dropdowns, total
+ * count, toggles.
  */
 export function CriticalStripHeader({
   totalPoints,
@@ -29,9 +32,6 @@ export function CriticalStripHeader({
   selectedSetIds,
   loadingIds,
   onToggleSet,
-  ariasExclusive,
-  ariasLoading,
-  onToggleArias,
 }: Props) {
   return (
     <div
@@ -48,47 +48,11 @@ export function CriticalStripHeader({
         zIndex: 50,
       }}
     >
-      {/* Dropdown row — dimmed while Arias solo mode hides all other overlays */}
-      <div style={{ opacity: ariasExclusive ? 0.35 : 1, transition: "opacity 0.15s" }}>
-        <PointSetDropdown
-          selectedSetIds={selectedSetIds}
-          loadingIds={loadingIds}
-          onToggleSet={onToggleSet}
-        />
-      </div>
-
-      {/* Arias positive-t f-zeros — solo overlay (hides every other set when on) */}
-      <button
-        type="button"
-        onClick={onToggleArias}
-        title="Show ONLY Arias de Reyna's positive-t zeros of f(s); hides all other selected overlays"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "3px 6px",
-          border: `1px solid ${ariasExclusive ? "var(--accent)" : "var(--border-hi)"}`,
-          background: ariasExclusive ? "var(--accent-glow)" : "var(--surface-2)",
-          color: ariasExclusive ? "var(--accent)" : "var(--text)",
-          cursor: "pointer",
-          fontSize: 10,
-          fontFamily: "var(--font-mono)",
-          textAlign: "left",
-        }}
-      >
-        <span
-          style={{
-            width: 9,
-            height: 9,
-            flexShrink: 0,
-            border: `1px solid ${ariasExclusive ? "var(--accent)" : "var(--border-hi)"}`,
-            background: ariasExclusive ? "var(--accent)" : "transparent",
-          }}
-        />
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          Arias f-zeros (t&gt;0) — solo {ariasLoading ? "…" : ariasExclusive ? "◉" : ""}
-        </span>
-      </button>
+      <PointSetGroupDropdowns
+        selectedSetIds={selectedSetIds}
+        loadingIds={loadingIds}
+        onToggleSet={onToggleSet}
+      />
 
       {/* Stats + toggles row */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -143,7 +107,61 @@ export function CriticalStripHeader({
   );
 }
 
-// ── Inline multiselect dropdown ────────────────────────────────────────────
+// ── Point set dropdowns ─────────────────────────────────────────────────────
+
+const GROUP_COLUMNS = Math.max(...POINT_SET_GROUP_ROWS.map((row) => row.length));
+
+type GroupButtonProps = {
+  group: PointSetGroup;
+  selectedCount: number;
+  isOpen: boolean;
+  onClick: () => void;
+};
+
+function GroupButton({ group, selectedCount, isOpen, onClick }: GroupButtonProps) {
+  const total = CRITICAL_STRIP_GROUPS[group].length;
+  return (
+    <button
+      type="button"
+      aria-expanded={isOpen}
+      title={`${group}: ${String(selectedCount)} of ${String(total)} shown`}
+      onClick={onClick}
+      style={{
+        minWidth: 0,
+        display: "flex",
+        alignItems: "center",
+        gap: 3,
+        padding: "3px 4px",
+        border: `1px solid ${isOpen ? "var(--accent)" : "var(--border-hi)"}`,
+        background: "var(--surface-2)",
+        cursor: "pointer",
+        fontSize: 10,
+        fontFamily: "var(--font-mono)",
+        color: "var(--text)",
+        userSelect: "none",
+      }}
+    >
+      <span
+        style={{
+          flex: "1 1 auto",
+          minWidth: 0,
+          textAlign: "left",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {group}
+      </span>
+      {selectedCount > 0 && (
+        <span style={{ flexShrink: 0, color: "var(--accent)" }}>{selectedCount}</span>
+      )}
+      <span style={{ flexShrink: 0, color: "var(--text-dim)", fontSize: 8 }}>
+        {isOpen ? "▲" : "▼"}
+      </span>
+    </button>
+  );
+}
 
 type DropdownProps = {
   selectedSetIds: Set<string>;
@@ -151,61 +169,51 @@ type DropdownProps = {
   onToggleSet: (id: string) => void;
 };
 
-function PointSetDropdown({ selectedSetIds, loadingIds, onToggleSet }: DropdownProps) {
-  const selectedCount = selectedSetIds.size;
-  const label = selectedCount === 0
-    ? "Select point sets…"
-    : selectedCount === 1
-      ? (CRITICAL_STRIP_MANIFEST.find((m) => selectedSetIds.has(m.id))?.label ?? "1 selected")
-      : `${String(selectedCount)} selected`;
-
+function PointSetGroupDropdowns({ selectedSetIds, loadingIds, onToggleSet }: DropdownProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [isOpen, setIsOpen] = useState(false);
+  const [openGroup, setOpenGroup] = useState<PointSetGroup | null>(null);
 
   // Close on click outside the dropdown root.
   useEffect(() => {
-    if (!isOpen) return;
+    if (openGroup === null) return;
     const onDocPointerDown = (ev: MouseEvent): void => {
       const node = rootRef.current;
       if (node === null) return;
       const target = ev.target instanceof Node ? ev.target : null;
       if (target !== null && node.contains(target)) return;
-      setIsOpen(false);
+      setOpenGroup(null);
     };
     document.addEventListener("mousedown", onDocPointerDown, true);
     return () => { document.removeEventListener("mousedown", onDocPointerDown, true); };
-  }, [isOpen]);
+  }, [openGroup]);
 
   return (
-    <div ref={rootRef} style={{ position: "relative" }}>
-      <button
-        type="button"
-        onClick={() => setIsOpen((v) => !v)}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "3px 6px",
-          border: "1px solid var(--border-hi)",
-          background: "var(--surface-2)",
-          cursor: "pointer",
-          fontSize: 10,
-          fontFamily: "var(--font-mono)",
-          color: "var(--text)",
-          listStyle: "none",
-          userSelect: "none",
-        }}
-      >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {label}
-        </span>
-        <span style={{ flexShrink: 0, marginLeft: 6, color: "var(--text-dim)", fontSize: 8 }}>
-          {isOpen ? "▲" : "▼"}
-        </span>
-      </button>
+    <div ref={rootRef} style={{ position: "relative", display: "flex", flexDirection: "column", gap: 3 }}>
+      {POINT_SET_GROUP_ROWS.map((row) => (
+        <div
+          key={row.join(" ")}
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${String(GROUP_COLUMNS)}, minmax(0, 1fr))`,
+            gap: 3,
+          }}
+        >
+          {row.map((group) => (
+            <GroupButton
+              key={group}
+              group={group}
+              selectedCount={CRITICAL_STRIP_GROUPS[group].filter((entry) => selectedSetIds.has(entry.id)).length}
+              isOpen={openGroup === group}
+              onClick={() => setOpenGroup((current) => (current === group ? null : group))}
+            />
+          ))}
+        </div>
+      ))}
 
-      {isOpen && (
+      {openGroup !== null && (
       <div
+        role="group"
+        aria-label={openGroup}
         onMouseDownCapture={(e) => e.stopPropagation()}
         style={{
           position: "absolute",
@@ -220,7 +228,7 @@ function PointSetDropdown({ selectedSetIds, loadingIds, onToggleSet }: DropdownP
           overflowY: "auto",
         }}
       >
-        {CRITICAL_STRIP_MANIFEST.map((entry) => {
+        {CRITICAL_STRIP_GROUPS[openGroup].map((entry) => {
           const isSelected = selectedSetIds.has(entry.id);
           const isLoading = loadingIds.has(entry.id);
           return (
@@ -236,7 +244,7 @@ function PointSetDropdown({ selectedSetIds, loadingIds, onToggleSet }: DropdownP
                 borderBottom: "1px solid var(--border)",
                 fontSize: 10,
                 fontFamily: "var(--font-mono)",
-                color: isSelected ? "var(--accent)" : "var(--text)",
+                color: entry.color,
               }}
             >
               <input
@@ -246,8 +254,18 @@ function PointSetDropdown({ selectedSetIds, loadingIds, onToggleSet }: DropdownP
                 onChange={() => onToggleSet(entry.id)}
                 style={{ accentColor: "var(--accent)", flexShrink: 0 }}
               />
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {entry.label}
+              <span
+                // The bump-top formula is the whole label. Let it break after the comma
+                // when the dropdown is narrow, instead of ellipsizing the Z Z'' test.
+                style={
+                  entry.id === "00-z-prime-bump-tops"
+                    ? { flex: "1 1 auto", minWidth: 0, whiteSpace: "normal" }
+                    : { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
+                }
+              >
+                {labelParts(entry.label).map((part, i) =>
+                  part.subscript ? <sub key={i}>{part.text}</sub> : part.text,
+                )}
               </span>
               {isLoading && (
                 <span style={{ marginLeft: "auto", color: "var(--text-dim)", flexShrink: 0 }}>…</span>

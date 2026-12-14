@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 import { ridgeSigma } from "@/shared/math/zerosOfF";
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
 
 /** Points sampled within each integer-T band (a smooth arc). */
 const PTS_PER_BAND = 20;
@@ -21,6 +22,14 @@ export class NegTZerosRidgeLayer {
   private readonly geometry: THREE.BufferGeometry;
   private readonly material: THREE.LineBasicMaterial;
   private readonly line: THREE.LineSegments;
+  private sharpAnchor: number | null = null;
+  private lastRange: {
+    sigmaMin: number;
+    sigmaMax: number;
+    tMin: number;
+    tMax: number;
+    yAxisMode: "T" | "fracT";
+  } | null = null;
 
   public constructor(parent: THREE.Group) {
     this.parent = parent;
@@ -44,6 +53,15 @@ export class NegTZerosRidgeLayer {
     this.line.visible = visible;
   }
 
+  /** Close view measures ridge T from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    const range = this.lastRange;
+    if (range === null) return;
+    this.configureRange(range.sigmaMin, range.sigmaMax, range.tMin, range.tMax, range.yAxisMode);
+  }
+
   public configureRange(
     _sigmaMin: number,
     _sigmaMax: number,
@@ -51,6 +69,7 @@ export class NegTZerosRidgeLayer {
     tMax: number,
     yAxisMode: "T" | "fracT" = "T",
   ): void {
+    this.lastRange = { sigmaMin: _sigmaMin, sigmaMax: _sigmaMax, tMin, tMax, yAxisMode };
     const positions = this.geometry.getAttribute("position");
     const arr = positions.array;
     let v = 0;
@@ -63,7 +82,8 @@ export class NegTZerosRidgeLayer {
         // Sample strictly inside [n, n+1) so ⌊T⌋ stays n across the band.
         const t = n + (i / PTS_PER_BAND) * 0.999999;
         const sigma = ridgeSigma(t, n);
-        const y = yAxisMode === "fracT" ? t % 1 : t;
+        const absolute = yAxisMode === "fracT" ? t % 1 : t;
+        const y = sharpDataY(absolute, yAxisMode, this.sharpAnchor);
         if (Number.isFinite(sigma) && Number.isFinite(prevSigma) && v + 2 <= MAX_VERTS) {
           arr[v * 3 + 0] = prevSigma;
           arr[v * 3 + 1] = prevY;

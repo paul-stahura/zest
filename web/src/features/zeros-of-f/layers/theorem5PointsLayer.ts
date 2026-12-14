@@ -1,7 +1,10 @@
 import * as THREE from "three";
 
+import { readableHex } from "@/features/zeros-of-f/colorTheme";
 import { getCircleSprite } from "@/features/zeros-of-f/layers/scanScatterLayer";
+import type { ZerosColorTheme } from "@/features/zeros-of-f/types";
 import { imagToIndex } from "@/shared/math/zetaEms";
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
 import { THEOREM5_POINT_N_MAX, theorem5Rho } from "@/shared/math/zerosOfF/theorem5Rho";
 
 /**
@@ -10,6 +13,11 @@ import { THEOREM5_POINT_N_MAX, theorem5Rho } from "@/shared/math/zerosOfF/theore
  */
 const LOWER_COLOR = 0xffd24a;
 const UPPER_COLOR = 0x4dc3ff;
+
+function paintCloud(cloud: THREE.Points, color: number): void {
+  const material = cloud.material;
+  if (material instanceof THREE.PointsMaterial) material.color.setHex(color);
+}
 
 /**
  * Plots ρ_N^{(ν)} for ν = 0, 1 and N = 1, …, N_max. N_max comes from the
@@ -21,6 +29,8 @@ export class Theorem5PointsLayer {
   private readonly lower: THREE.Points;
   private readonly upper: THREE.Points;
   private maxN = 0;
+  private yAxisMode: "T" | "fracT" = "T";
+  private sharpAnchor: number | null = null;
 
   public constructor(parent: THREE.Group) {
     this.parent = parent;
@@ -48,9 +58,23 @@ export class Theorem5PointsLayer {
     this.group.visible = visible && this.maxN >= 1;
   }
 
+  public setColorTheme(theme: ZerosColorTheme): void {
+    paintCloud(this.lower, readableHex(theme, LOWER_COLOR));
+    paintCloud(this.upper, readableHex(theme, UPPER_COLOR));
+  }
+
+  /** Close view measures these points from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    this.fill(this.lower, 0, this.maxN, this.yAxisMode);
+    this.fill(this.upper, 1, this.maxN, this.yAxisMode);
+  }
+
   public setMaxN(maxN: number, yAxisMode: "T" | "fracT"): void {
     const capped = Math.max(0, Math.min(THEOREM5_POINT_N_MAX, Math.floor(maxN)));
     this.maxN = capped;
+    this.yAxisMode = yAxisMode;
     this.fill(this.lower, 0, capped, yAxisMode);
     this.fill(this.upper, 1, capped, yAxisMode);
     this.group.visible = capped >= 1;
@@ -89,7 +113,8 @@ export class Theorem5PointsLayer {
       const index = imagToIndex(rho.t, false);
       if (!Number.isFinite(index)) continue;
       arr[drawn * 3] = rho.sigma;
-      arr[drawn * 3 + 1] = yAxisMode === "fracT" ? index % 1 : index;
+      const absolute = yAxisMode === "fracT" ? index % 1 : index;
+      arr[drawn * 3 + 1] = sharpDataY(absolute, yAxisMode, this.sharpAnchor);
       arr[drawn * 3 + 2] = 0;
       drawn++;
     }

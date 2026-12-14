@@ -140,6 +140,16 @@ describe("validMainWorkspaceSerializedState", () => {
     expect(on.showHStar).toBe(true);
   });
 
+  it("defaults the B₁*(½+it)/f(½+it) point toggle off and accepts it when present", () => {
+    const omitted = validate(minimalState, validMainWorkspaceSerializedState);
+    expect(omitted.showB1StarOverF).toBe(false);
+    const on = validate(
+      { ...minimalState, showB1StarOverF: true },
+      validMainWorkspaceSerializedState,
+    );
+    expect(on.showB1StarOverF).toBe(true);
+  });
+
   it("defaults the AK saddle toggles off and accepts them when present", () => {
     const omitted = validate(minimalState, validMainWorkspaceSerializedState);
     expect(omitted.showAkG0).toBe(false);
@@ -380,6 +390,19 @@ describe("validMainWorkspaceSerializedState", () => {
     );
     expect(on.crossingSumVisible).toBe(true);
     expect(on.allRemaindersVisible).toBe(true);
+  });
+
+  it("defaults colorLinks to Bisector (1) and showSymmetryAxis to false", () => {
+    const omitted = validate(minimalState, validMainWorkspaceSerializedState);
+    expect(omitted.colorLinks).toBe(1);
+    expect(omitted.showSymmetryAxis).toBe(false);
+
+    const explicit = validate(
+      { ...minimalState, colorLinks: 0, showSymmetryAxis: true },
+      validMainWorkspaceSerializedState,
+    );
+    expect(explicit.colorLinks).toBe(0);
+    expect(explicit.showSymmetryAxis).toBe(true);
   });
 });
 

@@ -60,8 +60,8 @@ describe("frac-T slice boundaries 0.000..0.999", () => {
     expect(quarterSpectrumCss(0)).toBe("#555555");
     expect(quarterSpectrumCss(1)).toBe("#555555");
     expect(quarterSpectrumCss(0.25)).toBe("#ff8c00");
-    expect(quarterSpectrumCss(0.5)).toBe("#00ffff");
-    expect(quarterSpectrumCss(0.75)).toBe("#ff00ff");
+    expect(quarterSpectrumCss(0.5)).toBe("#ff00ff");
+    expect(quarterSpectrumCss(0.75)).toBe("#00ffff");
     expect(quarterSpectrumHex(0.125)).toBe(0xff0000);
     expect(quarterSpectrumHex(0.375)).toBe(0xffff00);
     expect(quarterSpectrumHex(0.625)).toBe(0x0080ff);

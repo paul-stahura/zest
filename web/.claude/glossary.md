@@ -59,6 +59,12 @@ Factor in Riemann functional eq: `ζ(s) = χ(s)·ζ(1-s)`. On critical line `|χ
 
 ## Champion search / |Z| record hunt
 
+### champion / thick champion
+A height where `|Z|` sets a new record high, larger than at every lower height. Paul's terms (2026-12-04): "thick champion" when contrasting with a [[thin champion]], otherwise just "champion". The main tab's "thick champions" slider (in the "zeros and zeta champions" accordion; also on the Links and Joint Angles tabs) steps through `CHAMPIONS_T`. In the critical strip's point-set list they are "Thick Zeta Champions", with "Thin Zeta Champions" just below.
+
+### thin champion / reciprocal champion / zeroid
+The opposite of a champion: the top of the `|Z|` bump between two neighbouring zeros, each bump lower than every one before it, so `|Z|` comes close to zero there without reaching it. The thinnest are Lehmer pairs (two zeros very close together, e.g. either side of `t = 7005.08`). Paul's terms (2026-12-04). Source data: `recip_a_champions_certified_n_t_absZ.csv` (copy in the repo root). The main tab's "thin champions" slider steps through `THIN_CHAMPIONS` (`web/src/features/main-workspace/thinChampions.ts`); `thin_champion_bearings.py` reads the [[bearing]] at each one and at its two zeros.
+
 ### resonance / resonant height
 A height `t` where many primes' phases line up near zero at once, so the Euler-product terms reinforce instead of cancel → large `|ζ|`. This is what a champion *is*. The LLL candidate search's first filter is the **resonance screen**. Resonance is the *cause*; a high Euler product is the *effect*.
 
@@ -84,7 +90,7 @@ Consistent vertical "gaps" in the joint-angle graph (validated across champions 
 Paul's term (2026-06-23) for **finding candidates**: the LLL/resonance candidate-generation pass over a height band (e.g. `overnight5_master.sh` over `[8e31,3.2e32]`), ranking by the no-|Z| detector. Cheap, laptop-side. Distinct from a [[scan]].
 
 ### scan
-Paul's term (2026-06-23) for **computing |Z| for one candidate**: the distributed Hiary `O(t^{1/3})` evaluation over the candidate's Gram-interval window. Expensive (~3,451 CPU-h at t~10³²), so it runs on distributed compute rather than a laptop. One sweep produces many candidates; each promising candidate gets one scan.
+Paul's term (2026-06-23) for **computing |Z| for one candidate**: the distributed Hiary `O(t^{1/3})` evaluation over the candidate's Gram-interval window on AWS (`champion-zrun*`). Expensive (~$150–250, ~3,451 CPU-h at t~10³²). One sweep produces many candidates; each promising candidate gets one scan.
 
 ## Visual / UI
 

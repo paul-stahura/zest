@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { sharpDataY } from "@/shared/math/zerosOfF/sharpSlice";
+
 const POINT_COLOR_MAGENTA: [number, number, number] = [1, 0, 1];
 
 /**
@@ -12,6 +14,8 @@ export class TAveragesLayer {
   private readonly group: THREE.Group;
   private readonly material: THREE.PointsMaterial;
   private points: THREE.Points | null = null;
+  private sharpAnchor: number | null = null;
+  private saved: { points: Array<{ sigma: number; t: number }>; yAxisMode: "T" | "fracT" } | null = null;
 
   public constructor(parent: THREE.Group) {
     this.parent = parent;
@@ -34,17 +38,26 @@ export class TAveragesLayer {
     this.group.visible = visible;
   }
 
+  /** Close view measures average T from `anchor`. Null restores absolute index T. */
+  public setSharpAnchor(anchor: number | null): void {
+    if (this.sharpAnchor === anchor) return;
+    this.sharpAnchor = anchor;
+    if (this.saved !== null) this.setAverages(this.saved.points, this.saved.yAxisMode);
+  }
+
   /**
    * Replace the displayed averages. Each entry is `(avgSigma, avgT)`.
    */
   public setAverages(points: Array<{ sigma: number; t: number }>, yAxisMode: "T" | "fracT" = "T"): void {
+    this.saved = { points, yAxisMode };
     this.removePoints();
     if (points.length === 0) return;
     const positions = new Float32Array(points.length * 3);
     const colors = new Uint8Array(points.length * 3);
     for (let i = 0; i < points.length; i++) {
       positions[i * 3 + 0] = points[i]!.sigma;
-      positions[i * 3 + 1] = yAxisMode === "fracT" ? points[i]!.t % 1 : points[i]!.t;
+      const absolute = yAxisMode === "fracT" ? points[i]!.t % 1 : points[i]!.t;
+      positions[i * 3 + 1] = sharpDataY(absolute, yAxisMode, this.sharpAnchor);
       positions[i * 3 + 2] = 0;
       colors[i * 3 + 0] = Math.round(POINT_COLOR_MAGENTA[0] * 255);
       colors[i * 3 + 1] = Math.round(POINT_COLOR_MAGENTA[1] * 255);

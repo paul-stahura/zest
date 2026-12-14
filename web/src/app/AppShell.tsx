@@ -8,6 +8,7 @@ export function AppShell() {
     <div className="app-shell">
       <header className="app-header">
         <span className="app-brand">Zest</span>
+        <VersionBadge />
         {visualizationDefinitions.map((definition) => (
           <NavLink
             key={definition.id}
@@ -18,7 +19,6 @@ export function AppShell() {
             {definition.title}
           </NavLink>
         ))}
-        <VersionBadge />
       </header>
       <main style={{ minHeight: 0, minWidth: 0 }}>
         <Outlet />

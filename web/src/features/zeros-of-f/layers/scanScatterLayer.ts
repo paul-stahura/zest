@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
-import { quarterSpectrumRgb } from "@/features/zeros-of-f/fracToHue";
+import { inkRgb, readableChannels } from "@/features/zeros-of-f/colorTheme";
+import { spectrumRgb } from "@/features/zeros-of-f/fracToHue";
 import { type DisplayControlsState } from "@/features/zeros-of-f/types";
 import {
   displayChangeNeedsScatterRebuild,
@@ -13,6 +14,12 @@ import type { ScanLine } from "@/shared/scan/scanBackend";
 import type { FFamily } from "@/shared/math/zerosOfF";
 import { ancestorChainVisible } from "@/shared/rendering/ancestorChainVisible";
 import { FRAC_T_ATTRIBUTE, FracTPointsFilter } from "@/shared/rendering/fracTPointsFilter";
+import { SharpPointSlice } from "@/features/zeros-of-f/layers/sharpPointSlice";
+import {
+  sharpWindowsEqual,
+  writeSharpHarvestPoint,
+  type SharpWindow,
+} from "@/shared/math/zerosOfF/sharpSlice";
 import { type HoverPointFn, type ZeroHoverSample } from "@/shared/math/zerosOfF/zeroHoverPick";
 import { indexStrands, type StrandIndex } from "@/shared/math/zerosOfF/zeroTwins";
 
@@ -115,9 +122,10 @@ export class ScanScatterLayer {
   private r1MagLogMin = Infinity;
   private r1MagLogMax = -Infinity;
   /** When set, the **grayscale** color mode tints points with this RGB triple
-   *  (each component 0..1) instead of neutral white. All other color modes
-   *  ignore this and behave normally. Used to make leg-ratio scans render
-   *  yellow under "Grayscale" while still responding to every other mode. */
+   *  (each component 0..1) instead of the neutral ink. All other color modes
+   *  ignore it. Only the reflected R2ps overlay, held in grayscale so it stays
+   *  blue in every mode, should set it: layers that follow Color by must draw
+   *  "Grayscale" in the ink. */
   private forceColor: [number, number, number] | null;
   /** R-form used when the scan that produced these points was computed.
    *  `"ak"` = R₁ak / R₂ak; `"ps"` = R₁ps / R₂ps; `null` = unknown (legacy
@@ -135,6 +143,9 @@ export class ScanScatterLayer {
    */
   private twinDragTarget = false;
   private readonly fracFilter: FracTPointsFilter;
+  private readonly slice: SharpPointSlice;
+  /** Close view. Null keeps every chunk at absolute T. */
+  private sharp: SharpWindow | null = null;
   /** Bumped on every append or clear; keys the kept-dot cache. */
   private pointsVersion = 0;
   private keptCache = { filterVersion: -1, pointsVersion: -1, kept: 0 };
@@ -160,10 +171,22 @@ export class ScanScatterLayer {
     this.display = display;
     this.forceColor = opts?.forceColor ?? null;
     this.fracFilter = new FracTPointsFilter(this.material);
+    this.slice = new SharpPointSlice(this.group, this.material);
     this.syncFracFilter();
   }
 
+  /**
+   * Draw the zeros inside `window` with Y stored as T minus the anchor.
+   * Null restores the chunk meshes used at wide zoom.
+   */
+  public setSharpWindow(window: SharpWindow | null): void {
+    if (sharpWindowsEqual(this.sharp, window)) return;
+    this.sharp = window;
+    this.syncSlice();
+  }
+
   public dispose(): void {
+    this.slice.dispose();
     for (const c of this.chunks) {
       this.group.remove(c.group);
       c.geometry.dispose();
@@ -220,6 +243,7 @@ export class ScanScatterLayer {
       if (layout) this.recomputePositions(chunk);
       if (appearance) this.recomputeColors(chunk);
     }
+    if (layout || appearance) this.syncSlice();
   }
 
   /**
@@ -268,6 +292,10 @@ export class ScanScatterLayer {
     onPoint: HoverPointFn,
     keepLocal: ((x: number, y: number) => boolean) | null,
   ): void {
+    if (this.sharp !== null) {
+      this.slice.visit(onPoint, keepLocal, this.fracFilter);
+      return;
+    }
     const filter = this.fracFilter;
     const inactive = filter.isInactive();
     const dx = filter.getNudgeOffsetX();
@@ -355,11 +383,12 @@ export class ScanScatterLayer {
           this.display.yAxisMode,
         );
         const rgb = this.sourceRgb(chunk, local);
+        const anchor = this.sharp === null ? null : this.sharp.anchor;
         return {
           sigma,
           t,
           x: placed.x,
-          y: placed.y,
+          y: anchor === null ? placed.y : placed.y - anchor,
           z: placed.z,
           r: rgb[0],
           g: rgb[1],
@@ -403,7 +432,7 @@ export class ScanScatterLayer {
       justOne: this.display.fracTJustOne,
       justOneDigits: this.display.fracTJustOneDigits,
       quarterEnabled: this.display.fracTQuarterEnabled,
-      quarterPreset: this.display.fracTQuarterPreset,
+      quarters: this.display.fracTQuarters,
     };
   }
 
@@ -455,6 +484,8 @@ export class ScanScatterLayer {
   /**
    * Points the canvas actually paints after the frac(T) filter. Cached
    * per filter version and point total, so repeated reads are free.
+   * Stays at the stored size when the layer is hidden: the corner count
+   * uses {@link getPaintedCount} so an unchecked set is left out.
    */
   public getDrawnCount(): number {
     if (this.fracFilter.isInactive()) {
@@ -476,6 +507,17 @@ export class ScanScatterLayer {
     }
     this.keptCache = { filterVersion, pointsVersion: this.pointsVersion, kept };
     return kept;
+  }
+
+  /**
+   * {@link getDrawnCount} when this cloud is on screen, otherwise 0.
+   * Unchecking a Zero-sets box hides the group and leaves the points stored,
+   * so the corner total has to ask visibility rather than the buffer size.
+   * A hidden parent (Arias solo hides the harvest group) counts as off too.
+   */
+  public getPaintedCount(): number {
+    if (!ancestorChainVisible(this.group)) return 0;
+    return this.getDrawnCount();
   }
 
   /** Returns scene group transform info — used by the workspace to fit camera. */
@@ -578,9 +620,11 @@ export class ScanScatterLayer {
     // touched by this batch need coloring.
     if (rangeExpanded && (this.display.colorMode === "depth" || this.display.colorMode === "spectrum-depth" || this.display.colorMode === "r1-mag")) {
       for (const chunk of this.chunks) this.recomputeColors(chunk);
+      this.syncSlice();
       return;
     }
     for (const chunk of touchedChunks) this.recomputeColors(chunk);
+    this.syncSlice();
   }
 
   /**
@@ -638,6 +682,7 @@ export class ScanScatterLayer {
       written += take;
     }
     for (const chunk of touchedChunks) this.recomputeColors(chunk);
+    this.syncSlice();
   }
 
   /** Drop all chunks. Called when starting a fresh scan. */
@@ -649,10 +694,62 @@ export class ScanScatterLayer {
       c.geometry.dispose();
     }
     this.chunks.length = 0;
+    this.syncSlice();
     this.depthLogMin = Infinity;
     this.depthLogMax = -Infinity;
     this.r1MagLogMin = Infinity;
     this.r1MagLogMax = -Infinity;
+  }
+
+  /**
+   * Hide the absolute chunks and upload the anchor-relative slice, or show
+   * the chunks again. A scan append calls this so new zeros join the close view.
+   */
+  private syncSlice(): void {
+    const window = this.sharp;
+    if (window === null) {
+      this.slice.hide();
+      for (const chunk of this.chunks) chunk.group.visible = true;
+      return;
+    }
+    let count = 0;
+    for (const chunk of this.chunks) {
+      for (let i = 0; i < chunk.count; i++) {
+        const ti = chunk.t[i]!;
+        if (ti >= window.tMin && ti <= window.tMax) count += 1;
+      }
+    }
+    const buf = this.slice.begin(count);
+    let w = 0;
+    let base = 0;
+    for (const chunk of this.chunks) {
+      chunk.group.visible = false;
+      const colors = chunk.colorAttr.array;
+      for (let i = 0; i < chunk.count; i++) {
+        const ti = chunk.t[i]!;
+        if (ti < window.tMin || ti > window.tMax) continue;
+        writeSharpHarvestPoint(
+          buf.positions,
+          w * 3,
+          chunk.sigma[i]!,
+          ti,
+          window.anchor,
+          this.display.displayView,
+          this.display.yAxisMode,
+        );
+        buf.fracs[w] = chunk.fracAttr.array[i] ?? fracT32(ti);
+        buf.sigma[w] = chunk.sigma[i]!;
+        buf.t[w] = ti;
+        buf.sourceIndex[w] = base + i;
+        const c = i * 3;
+        buf.colors[w * 3] = (colors[c] ?? 255) / 255;
+        buf.colors[w * 3 + 1] = (colors[c + 1] ?? 255) / 255;
+        buf.colors[w * 3 + 2] = (colors[c + 2] ?? 255) / 255;
+        w += 1;
+      }
+      base += chunk.count;
+    }
+    this.slice.finish();
   }
 
   private tailChunk(): Chunk {
@@ -824,13 +921,15 @@ export class ScanScatterLayer {
       logMax = mid + DEPTH_RANGE_FLOOR / 2;
       range = DEPTH_RANGE_FLOOR;
     }
+    const style = this.display.spectrumStyle;
     const feather = this.display.spectrumFeather;
+    const theme = this.display.colorTheme;
     for (let i = 0; i < chunk.count; i++) {
       const idx3 = i * 3;
       const tVal = chunk.t[i]!;
       const yVal = chunk.yVal[i]!;
       const frac = tVal - Math.floor(tVal);
-      const [r, g, b] = quarterSpectrumRgb(frac, feather);
+      const [r, g, b] = spectrumRgb(frac, style, feather, theme);
       // Goodness from depth (or 1.0 fallback for points with no depth data).
       const d = chunk.depth[i]!;
       let goodness: number;
@@ -860,7 +959,9 @@ export class ScanScatterLayer {
   private recomputeColorsPhaseR(chunk: Chunk): void {
     const colors = chunk.colorAttr.array;
     const thr = this.display.magThresh;
+    const style = this.display.spectrumStyle;
     const feather = this.display.spectrumFeather;
+    const theme = this.display.colorTheme;
     for (let i = 0; i < chunk.count; i++) {
       const idx3 = i * 3;
       const ph = chunk.phaseR[i]!;
@@ -873,7 +974,7 @@ export class ScanScatterLayer {
         continue;
       }
       const u = (ph + 1) * 0.5;
-      const [r, g, b] = quarterSpectrumRgb(u, feather);
+      const [r, g, b] = spectrumRgb(u, style, feather, theme);
       const m = yVal < thr ? 1 : 0.1;
       colors[idx3 + 0] = Math.round(r * m * 255);
       colors[idx3 + 1] = Math.round(g * m * 255);
@@ -978,16 +1079,17 @@ export class ScanScatterLayer {
     chunk.colorAttr.needsUpdate = true;
   }
 
-  /** Single-color fill — every point neutral white (or `forceColor` if set,
-   * e.g. yellow for leg-ratio scans), dimmed by the magnitude threshold
-   * (yVal < magThresh → full bright, else 10%). */
+  /** Single-color fill — every point the neutral ink, white on the black
+   * backdrop and near-black on the white one (or `forceColor` if set,
+   * the reflected R2ps overlay's blue, made readable on white), dimmed by
+   * the magnitude threshold (yVal < magThresh → full bright, else 10%). */
   private recomputeColorsGrayscale(chunk: Chunk): void {
     const colors = chunk.colorAttr.array;
     const thr = this.display.magThresh;
-    const tint = this.forceColor;
-    const baseR = tint !== null ? tint[0] : 1;
-    const baseG = tint !== null ? tint[1] : 1;
-    const baseB = tint !== null ? tint[2] : 1;
+    const theme = this.display.colorTheme;
+    const [baseR, baseG, baseB] = this.forceColor === null
+      ? inkRgb(theme)
+      : readableChannels(theme, this.forceColor);
     for (let i = 0; i < chunk.count; i++) {
       const yVal = chunk.yVal[i]!;
       const dim = yVal < thr ? 1 : 0.1;
@@ -1000,21 +1102,23 @@ export class ScanScatterLayer {
   }
 
   /**
-   * Color each point by its fractional-T value via the no-wrap `fracToHue`
-   * mapping (smoothstep × 0.84) — matches the Python `_frac_to_hue` reference
-   * so the spectrum bar in the toolbox stays in sync with on-screen scatter.
-   * Magnitude threshold dims any point with `yVal ≥ magThresh` to 10%.
+   * Color each point by its fractional-T value on the chosen spectrum, stark
+   * or fade, the same ramp as the toolbox spectrum bar, in the current
+   * backdrop's palette. Magnitude threshold dims any point with
+   * `yVal ≥ magThresh` to 10%.
    */
   private recomputeColorsFracT(chunk: Chunk): void {
     const colors = chunk.colorAttr.array;
     const thr = this.display.magThresh;
+    const style = this.display.spectrumStyle;
     const feather = this.display.spectrumFeather;
+    const theme = this.display.colorTheme;
     for (let i = 0; i < chunk.count; i++) {
       const t = chunk.t[i]!;
       const yVal = chunk.yVal[i]!;
       const idx3 = i * 3;
       const frac = t - Math.floor(t);
-      const [r, g, b] = quarterSpectrumRgb(frac, feather);
+      const [r, g, b] = spectrumRgb(frac, style, feather, theme);
       const m = yVal < thr ? 1 : 0.1;
       colors[idx3 + 0] = Math.round(r * m * 255);
       colors[idx3 + 1] = Math.round(g * m * 255);

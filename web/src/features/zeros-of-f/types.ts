@@ -1,5 +1,8 @@
 import type { FVariant } from "@/shared/math/zerosOfF";
-import type { FracTQuarterPreset } from "@/shared/math/zerosOfF/fracTDisplayFilter";
+import {
+  DEFAULT_FRAC_T_QUARTERS,
+  type FracTQuarterMask,
+} from "@/shared/math/zerosOfF/fracTDisplayFilter";
 import type { ZerosHarvestFamily } from "@/shared/math/zerosOfF/harvestFamily";
 import type { ScanAlgorithm, ScanBackendChoice } from "@/shared/scan/scanBackend";
 
@@ -67,7 +70,7 @@ export type ScanControlsState = {
  */
 export type ColorMode = "spectrum" | "grayscale" | "depth" | "spectrum-depth" | "phase-r" | "r1-mag" | "f-rform" | "by-family";
 
-/** Top-of-tab mode switch: normal zeros explorer vs frozen-zeros + spiral sum view. */
+/** Mode switch at the top of the Display Misc accordion: normal zeros explorer vs frozen-zeros + spiral sum view. */
 export type ZerosTabViewMode = "zeros" | "sum";
 
 export type SumViewAnimSpeed = 1 | 2 | 3 | 4 | 5;
@@ -107,14 +110,29 @@ export const DEFAULT_SUM_VIEW_CONTROLS: SumViewControlsState = {
 /** How the harvest is shown: one {T} bin, a {T} band, or σ–T–{T} 3D. */
 export type ZerosDisplayView = "exactFracT" | "rangeFracT" | "fracT3d";
 
+/** Backdrop picked by the Background color toggle in the Display Misc accordion. */
+export type ZerosColorTheme = "black" | "white";
+
+/** Spectrum switch over the spectrum bar: quarter bands with a feather, or one smooth fade. */
+export type SpectrumStyle = "stark" | "fade";
+
+/** Units of the raw Y-axis labels: index T, or t = I(T), the imaginary part of s. */
+export type ImaginaryUnits = "T" | "t";
+
 export type DisplayControlsState = {
   /** Critical-strip guides: solid green at σ=0 and σ=1, dashed green at
    *  σ=1/2. When ON, also clamps the viewport to σ ∈ [-8, 8] and T ∈ [0, 10]
    *  so the guides occupy a useful fraction of the screen. */
   showCriticalStripGuides: boolean;
   colorMode: ColorMode;
+  /** "stark": the quarter-band spectrum, softened by `spectrumFeather`.
+   *  "fade": one smooth gradient that ignores the feather. */
+  spectrumStyle: SpectrumStyle;
   /** Transition feather around the quarter-mark secondary colors in zeros-of-f. */
   spectrumFeather: number;
+  /** Black: near-black backdrop with white lines and text. White: off-white
+   *  backdrop, the light toolbox chrome, and near-black lines and text. */
+  colorTheme: ZerosColorTheme;
   /** Default-on-startup background scan filename (matches an archive label). */
   backgroundDefaultName: string;
   /** "Strip mode": σ axis locked to [-1, 2], wheel/drag zoom and pan only
@@ -196,12 +214,12 @@ export type DisplayControlsState = {
    *  = inverse (hide inside, show points whose frac(T) is outside the band). */
   fracTRangeMode: "between" | "outside";
   /**
-   * When true, the frac(T) radios replace the slider. When false the
+   * When true, the checked {T} quarters replace the slider. When false the
    * slider and between/outside toggle behave as before.
    */
   fracTQuarterEnabled: boolean;
-  /** Which radio is selected. Ignored until {@link fracTQuarterEnabled}. */
-  fracTQuarterPreset: FracTQuarterPreset;
+  /** Which quarters are checked. Ignored until {@link fracTQuarterEnabled}. */
+  fracTQuarters: FracTQuarterMask;
   /**
    * Kept so an older save still loads. The "drag .75–1" toggle is gone,
    * and nothing reads this to move a cloud.
@@ -253,8 +271,6 @@ export type DisplayControlsState = {
    * gold p̃(ϑ) (mid-cut of p). Color follows the exact-{T} slider.
    */
   showFracTSmoothApBoundary: boolean;
-  /** AK list through Im(s)=10⁶ with σ ≤ −50. Default off. */
-  showAkZerosSigmaLtNeg50: boolean;
   /** AK list through Im(s)=10⁶ with σ > −50. Default off. */
   showAkZerosSigmaGtNeg50: boolean;
   /** AK f-zeros with index T from 19999.5 to 25000.5. Default off. */
@@ -263,6 +279,122 @@ export type DisplayControlsState = {
   showAkFsZerosT100k: boolean;
   /** AK f-zeros with index T from 299999.5 to 319998.5. Default off. */
   showAkFsZerosT300k: boolean;
+  /** main3 run on bombus: index T from 12999 to 20000.5, σ from −1400 to −450. Default off. */
+  showAkFsZerosT12k: boolean;
+  /** main3 run on bombus: index T from 24999.5 to 29999.5, σ from −1.1·t^(1/3) to −500. Default off. */
+  showAkFsZerosT25k: boolean;
+  /** main3 run on bombus: index T from 29999.5 to 34999.5, σ from −1.1·t^(1/3) to −500. Default off. */
+  showAkFsZerosT30k: boolean;
+  /** main3 run on bombus: index T from 34999.5 to 39999.5, σ from −1.1·t^(1/3) to −500. Default off. */
+  showAkFsZerosT35k: boolean;
+  /** main3 run on bombus: index T from 39999.5 to 44999.5, σ from −1.1·t^(1/3) to −500. Default off. */
+  showAkFsZerosT40k: boolean;
+  /** main3 run on bombus: index T from 44999.5 to 50000.5, σ from −1.1·t^(1/3) to −500. Default off. */
+  showAkFsZerosT45k: boolean;
+  /** main3 run on bombus: index T from 149999.5 to 159999.5, σ from −1.1·t^(1/3) to −3000. Default off. */
+  showAkFsZerosT150k: boolean;
+  /** main3 run on bombus: index T from 159999.5 to 169999.5, σ from −1.1·t^(1/3) to −3000. Default off. */
+  showAkFsZerosT160k: boolean;
+  /** main3 run on bombus: index T from 169999.5 to 179999.5, σ from −1.1·t^(1/3) to −3000. Default off. */
+  showAkFsZerosT170k: boolean;
+  /** main3 run on bombus: index T from 179999.5 to 189999.5, σ from −1.1·t^(1/3) to −3000. Default off. */
+  showAkFsZerosT180k: boolean;
+  /** main3 run on bombus: index T from 189999.5 to 200000.5, σ from −1.1·t^(1/3) to −3000. Default off. */
+  showAkFsZerosT190k: boolean;
+  /** main3 run on bombus: index T from 149999.5 to 154999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT150kS1000: boolean;
+  /** main3 run on bombus: index T from 154999.5 to 159999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT155kS1000: boolean;
+  /** main3 run on bombus: index T from 159999.5 to 164999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT160kS1000: boolean;
+  /** main3 run on bombus: index T from 164999.5 to 169999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT165kS1000: boolean;
+  /** main3 run on bombus: index T from 169999.5 to 174999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT170kS1000: boolean;
+  /** main3 run on bombus: index T from 174999.5 to 179999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT175kS1000: boolean;
+  /** main3 run on bombus: index T from 179999.5 to 184999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT180kS1000: boolean;
+  /** main3 run on bombus: index T from 184999.5 to 189999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT185kS1000: boolean;
+  /** main3 run on bombus: index T from 189999.5 to 194999.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT190kS1000: boolean;
+  /** main3 run on bombus: index T from 194999.5 to 200000.5, σ from −3000 to −1000. Default off. */
+  showAkFsZerosT195kS1000: boolean;
+  /** main3 run on bombus: index T from 419999.5 to 424999.5, σ from −3250 to −1000. Default off. */
+  showAkFsZerosT420kS3250: boolean;
+  /** main3 run on bombus: index T from 424999.5 to 429999.5, σ from −3250 to −1000. Default off. */
+  showAkFsZerosT425kS3250: boolean;
+  /** main3 run on bombus: index T from 429999.5 to 434999.5, σ from −3250 to −1000. Default off. */
+  showAkFsZerosT430kS3250: boolean;
+  /** main3 run on bombus: index T from 434999.5 to 440000.5, σ from −3250 to −1000. Default off. */
+  showAkFsZerosT435kS3250: boolean;
+  /** main3 run on bombus: index T from 419999.5 to 424999.5, σ from −5500 to −3250. Default off. */
+  showAkFsZerosT420kS5500: boolean;
+  /** main3 run on bombus: index T from 424999.5 to 429999.5, σ from −5500 to −3250. Default off. */
+  showAkFsZerosT425kS5500: boolean;
+  /** main3 run on bombus: index T from 429999.5 to 434999.5, σ from −5500 to −3250. Default off. */
+  showAkFsZerosT430kS5500: boolean;
+  /** main3 run on bombus: index T from 434999.5 to 440000.5, σ from −5500 to −3250. Default off. */
+  showAkFsZerosT435kS5500: boolean;
+  /** main3 run on bombus: index T from 419999.5 to 424999.5, σ from −7750 to −5500. Default off. */
+  showAkFsZerosT420kS7750: boolean;
+  /** main3 run on bombus: index T from 424999.5 to 429999.5, σ from −7750 to −5500. Default off. */
+  showAkFsZerosT425kS7750: boolean;
+  /** main3 run on bombus: index T from 429999.5 to 434999.5, σ from −7750 to −5500. Default off. */
+  showAkFsZerosT430kS7750: boolean;
+  /** main3 run on bombus: index T from 434999.5 to 440000.5, σ from −7750 to −5500. Default off. */
+  showAkFsZerosT435kS7750: boolean;
+  /** main3 run on bombus: index T from 419999.5 to 424999.5, σ from −10000 to −7750. Default off. */
+  showAkFsZerosT420kS10000: boolean;
+  /** main3 run on bombus: index T from 424999.5 to 429999.5, σ from −10000 to −7750. Default off. */
+  showAkFsZerosT425kS10000: boolean;
+  /** main3 run on bombus: index T from 429999.5 to 434999.5, σ from −10000 to −7750. Default off. */
+  showAkFsZerosT430kS10000: boolean;
+  /** main3 run on bombus: index T from 434999.5 to 440000.5, σ from −10000 to −7750. Default off. */
+  showAkFsZerosT435kS10000: boolean;
+  /** main3 run on bombus: index T from 319999.5 to 339999.5, σ from −9000 to −4000. Default off. */
+  showAkFsZerosT320kS9000: boolean;
+  /** main3 run on bombus: index T from 299999.5 to 319999.5, σ from −5000 to −3400. Default off. */
+  showAkFsZerosT300kS5000: boolean;
+  /** main3 run on bombus: index T from 299999.5 to 319999.5, σ from −3400 to −1800. Default off. */
+  showAkFsZerosT300kS3400: boolean;
+  /** Finished top of the main3 σ −1800 to −200 column: index T from 319103.5 to 319999.5. Default off. The rest of that column is still running. */
+  showAkFsZerosT319kS1800: boolean;
+  /** main5 test on bombus: index T from 3949.5 to 3955.5, σ from −1 to 1. Default off. */
+  showAkFsZerosMain5T3950: boolean;
+  /**
+   * Recomputed quarter of the main5 search, four contiguous blocks of index T
+   * from the bottom of strip 44999 up to where the saved upper part begins.
+   * σ from −1 to 1. Default off, and a reload leaves them off.
+   */
+  showAkFsZerosMain5Redo0: boolean;
+  /** Second block of the recomputed quarter. See `showAkFsZerosMain5Redo0`. */
+  showAkFsZerosMain5Redo1: boolean;
+  /** Third block of the recomputed quarter. See `showAkFsZerosMain5Redo0`. */
+  showAkFsZerosMain5Redo2: boolean;
+  /** Fourth block of the recomputed quarter. See `showAkFsZerosMain5Redo0`. */
+  showAkFsZerosMain5Redo3: boolean;
+  /**
+   * Upper part of the main5 search of strips 44999 to 45003: index T from
+   * 44999.75 to 45003.5, σ from −1 to 1. The four redo rows cover the part
+   * below it. Default off, and a reload leaves it off.
+   */
+  showAkFsZerosMain5T45000: boolean;
+  /**
+   * Finished columns of the v3 search that was stopped early. Strips 104552 to
+   * 104999, index T from 104551.5 to 104999.5. Every strip has σ from −2700 to
+   * −2150, and 306 of them also have σ from −2150 to −1600. Default off.
+   */
+  showAkFsZerosT105kS2700: boolean;
+  /** main3 run on bombus: index T from 339999.5 to 359999.5, σ from −9000 to −4000. Default off. */
+  showAkFsZerosT340kS9000: boolean;
+  /** main3 run on bombus: index T from 359999.5 to 379999.5, σ from −9000 to −4000. Default off. */
+  showAkFsZerosT360kS9000: boolean;
+  /** main3 run on bombus: index T from 399999.5 to 419999.5, σ from −9000 to −4000. Default off. */
+  showAkFsZerosT400kS9000: boolean;
+  /** main3 run on bombus: index T from 379999.5 to 399999.5, σ from −9000 to −4000. Default off. */
+  showAkFsZerosT380kS9000: boolean;
   /**
    * Separate σ ∈ [−500, −400] layer. Those zeros now live in the main
    * catalog, so this stays off and the bin is empty.
@@ -275,7 +407,7 @@ export type DisplayControlsState = {
   showMainZeros: boolean;
   /**
    * f_N zeros for T from 4000 to 13000 above T = 0.173·|σ|^1.61 − 100.
-   * Default on.
+   * Default off. A reload starts with only the main f(s) catalog.
    */
   showAboveCurveZeros: boolean;
   /**
@@ -284,15 +416,11 @@ export type DisplayControlsState = {
    */
   showHoverInfo: boolean;
   /**
-   * R1ak zeros with σ near −1 to 1 and T up to 55 (`r1ak-s1t55.bin`).
-   * Kept off: the cloud is dense enough to lag the tab on entry.
+   * Print each Zero-sets region's zero count on the canvas: inside a grey
+   * region when it fits, otherwise with a leader line from a column right of
+   * σ = 2 (regions below T = 5000) or from beside the region. Default off.
    */
-  showR1akNearStrip: boolean;
-  /**
-   * R1ak critical-strip zeros, σ ∈ [0, 1], T from 55 to 300
-   * (`r1ak-strip-t55-100.bin` and `r1ak-strip-t100-300.bin`). Default off.
-   */
-  showR1akStripTo300: boolean;
+  showZeroSetCounts: boolean;
   /** R1ps view only: draw the packed R2ps zeros at σ ↦ 1 − σ. */
   showReflectedR2ps: boolean;
   /** Hunt-3 T ∈ [3975, 4000], σ < 0. Default off. */
@@ -313,12 +441,34 @@ export type DisplayControlsState = {
   showT3900To3925Sigma0To1: boolean;
   /** Hunt-4 T ∈ [398.44, 3900], σ ∈ [−50, −10]. Default off. */
   showT398To3900SigmaNeg50ToNeg10: boolean;
-  /** Hunt-5 T ∈ [398.44, 3900], σ ∈ [−20, 0]. Default off. */
+  /** Hunt-5 T ∈ [398.44, 2537], σ ∈ [−10, 0]. Default off. The strip from −20 to −10 is in hunt 4. */
   showT398To3900SigmaNeg20To0: boolean;
   /** Arias's left-edge boundary of the positive-t zeros: −σ = 2.2·T^(2/3). */
   showAriasBoundary: boolean;
   /** σ = −0.81975 · t^{1/3}, drawn against the index T via t = I(T). */
   showImagCubeRootBoundary: boolean;
+  /** main3's default window −0.9 t^{1/3} < σ < −0.5 t^{1/3}, both edges. Default off. */
+  showScorerWindow: boolean;
+  /**
+   * Rightmost string of the {T} ≈ 0.58 braid,
+   * σ(T) = −1.36032 T^0.498 (ln T)^0.710 + 0.2905 T^0.245 sin(4.837 √T + 0.592) − 3.389.
+   * Default off.
+   */
+  showBraidCenter: boolean;
+  /**
+   * Leftmost f(s) strand with {T} near 1/4:
+   * σ(T) = −0.81971 t^{1/3} + 1.2986 t^{1/6} − 0.277
+   *        + 17400/(T+6000) sin(4.2 √T + 10 T^{0.14} − 2.78),
+   * t = I(T). Default off.
+   */
+  showLeftStrand: boolean;
+  /**
+   * Leftmost f(s) strand with {T} near 3/4:
+   * σ(T) = −0.81979 t^{1/3} − 1.2952 t^{1/6} − 1.037
+   *        + 12300/(T+11000) sin(4.2 √T + 10 T^{0.14} + 0.30),
+   * t = I(T). Default off.
+   */
+  showStrandThreeQuarter: boolean;
   /** σ = −0.81975·t^{1/3} − 1.3·t^{1/6} − 0.57, drawn against the index T. */
   showImagCubeRootSeriesBoundary: boolean;
   /**
@@ -335,6 +485,11 @@ export type DisplayControlsState = {
   showScorerExpansionPoints: boolean;
   /** Computed left-most Scorer zeros (the z₁ family), both resonances. */
   showScorerZeros: boolean;
+  /**
+   * Siegel's average real part of the zeros up to height t,
+   * σ = −log 2 / log(t/2πe), drawn against the index T via t = I(T). Default off.
+   */
+  showAverageRealPart: boolean;
   /** T-average post-process visibility + filter threshold on |f|. */
   showTAverages: boolean;
   tAveragesThresh: number;
@@ -358,6 +513,8 @@ export type DisplayControlsState = {
   refineSigmaDelta: number;
   /** Y-axis display mode: T (raw) or fracT (fractional part only). */
   yAxisMode: "T" | "fracT";
+  /** Labels of the raw-T Y axis: T, or t = I(T) in scientific notation. frac(T) has no t. */
+  imaginaryUnits: ImaginaryUnits;
   /** Depth-mode contrast curve (gamma). Brightness range is auto-fit to the
    * data's log10(depth) span; this is the gamma exponent on top:
    *   goodness = ((logMax − log10(d)) / (logMax − logMin))^depthLogScale
@@ -392,7 +549,9 @@ export const DEFAULT_STATE: ZerosOfFSerializableState = {
   display: {
     showCriticalStripGuides: false,
     colorMode: "spectrum",
+    spectrumStyle: "stark",
     spectrumFeather: 0.015,
+    colorTheme: "black",
     backgroundDefaultName: "scan_default3-post-proc.csv",
     stripMode: false,
     planeMode: false,
@@ -426,7 +585,7 @@ export const DEFAULT_STATE: ZerosOfFSerializableState = {
     fracTRangeMax: 1,
     fracTRangeMode: "between",
     fracTQuarterEnabled: false,
-    fracTQuarterPreset: "ends",
+    fracTQuarters: { ...DEFAULT_FRAC_T_QUARTERS },
     fracTTwinNudge: false,
     fracTFilterKind: "range",
     fracTJustOne: 0,
@@ -442,17 +601,67 @@ export const DEFAULT_STATE: ZerosOfFSerializableState = {
     showFracTClosedBoundary: false,
     showFracTFourierBoundary: false,
     showFracTSmoothApBoundary: false,
-    showAkZerosSigmaLtNeg50: false,
     showAkZerosSigmaGtNeg50: false,
     showAkFsZerosT20k: false,
     showAkFsZerosT100k: false,
     showAkFsZerosT300k: false,
+    showAkFsZerosT12k: false,
+    showAkFsZerosT25k: false,
+    showAkFsZerosT30k: false,
+    showAkFsZerosT35k: false,
+    showAkFsZerosT40k: false,
+    showAkFsZerosT45k: false,
+    showAkFsZerosT150k: false,
+    showAkFsZerosT160k: false,
+    showAkFsZerosT170k: false,
+    showAkFsZerosT180k: false,
+    showAkFsZerosT190k: false,
+    showAkFsZerosT150kS1000: false,
+    showAkFsZerosT155kS1000: false,
+    showAkFsZerosT160kS1000: false,
+    showAkFsZerosT165kS1000: false,
+    showAkFsZerosT170kS1000: false,
+    showAkFsZerosT175kS1000: false,
+    showAkFsZerosT180kS1000: false,
+    showAkFsZerosT185kS1000: false,
+    showAkFsZerosT190kS1000: false,
+    showAkFsZerosT195kS1000: false,
+    showAkFsZerosT420kS3250: false,
+    showAkFsZerosT425kS3250: false,
+    showAkFsZerosT430kS3250: false,
+    showAkFsZerosT435kS3250: false,
+    showAkFsZerosT420kS5500: false,
+    showAkFsZerosT425kS5500: false,
+    showAkFsZerosT430kS5500: false,
+    showAkFsZerosT435kS5500: false,
+    showAkFsZerosT420kS7750: false,
+    showAkFsZerosT425kS7750: false,
+    showAkFsZerosT430kS7750: false,
+    showAkFsZerosT435kS7750: false,
+    showAkFsZerosT420kS10000: false,
+    showAkFsZerosT425kS10000: false,
+    showAkFsZerosT430kS10000: false,
+    showAkFsZerosT435kS10000: false,
+    showAkFsZerosT320kS9000: false,
+    showAkFsZerosT300kS5000: false,
+    showAkFsZerosT300kS3400: false,
+    showAkFsZerosT319kS1800: false,
+    showAkFsZerosMain5T3950: false,
+    showAkFsZerosMain5Redo0: false,
+    showAkFsZerosMain5Redo1: false,
+    showAkFsZerosMain5Redo2: false,
+    showAkFsZerosMain5Redo3: false,
+    showAkFsZerosMain5T45000: false,
+    showAkFsZerosT105kS2700: false,
+    showAkFsZerosT340kS9000: false,
+    showAkFsZerosT360kS9000: false,
+    showAkFsZerosT400kS9000: false,
+    showAkFsZerosT380kS9000: false,
     showSigmaNeg500ToNeg400: false,
     showMainZeros: true,
-    showAboveCurveZeros: true,
+    showAboveCurveZeros: false,
     showHoverInfo: false,
-    showR1akNearStrip: false,
-    showR1akStripTo300: false,
+    showZeroSetCounts: false,
     showReflectedR2ps: false,
     showT3975To4000SigmaLt0: false,
     showT3975To4000Sigma0To1: false,
@@ -466,11 +675,16 @@ export const DEFAULT_STATE: ZerosOfFSerializableState = {
     showT398To3900SigmaNeg20To0: false,
     showAriasBoundary: false,
     showImagCubeRootBoundary: false,
+    showScorerWindow: false,
+    showBraidCenter: false,
+    showLeftStrand: false,
+    showStrandThreeQuarter: false,
     showImagCubeRootSeriesBoundary: false,
     showTheorem5Boundary: false,
     showTheorem5Points: false,
     showScorerExpansionPoints: false,
     showScorerZeros: false,
+    showAverageRealPart: false,
     showTAverages: false,
     tAveragesThresh: 0.003,
     showTRowHighlight: false,
@@ -486,6 +700,7 @@ export const DEFAULT_STATE: ZerosOfFSerializableState = {
     refineNSamples: 10,
     refineSigmaDelta: 0.1,
     yAxisMode: "T",
+    imaginaryUnits: "T",
     depthLogScale: 1,
   },
   backendId: "local",

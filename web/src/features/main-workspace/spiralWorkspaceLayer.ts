@@ -1,3 +1,4 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import * as THREE from "three";
 import { createElement, useState, useEffect } from "react";
 import type { ComponentType } from "react";
@@ -22,6 +23,7 @@ import {
   computeZPrimeSpiralGeometry,
 } from "@/shared/math/spiralVariants";
 import { createSpiralMatrixPanel } from "@/features/main-workspace/SpiralMatrixPanel";
+import { THIN_CHAMPIONS } from "@/features/main-workspace/thinChampions";
 import {
   crossingScale,
   forwardChain,
@@ -40,18 +42,35 @@ import {
   RPS2_COLOR,
 } from "@/features/main-workspace/remainderWorkspaceLayer";
 import {
-  calcForwardSum, calcRps1, calcRps2, calcRak1, calcRHalf,
+  calcForwardSum, calcRps1, calcRps2, calcRak1, calcRHalf, calcWorldBisectorPoint,
 } from "@/shared/math/sumRemainders";
-import { calcB1Star, calcHStar, calcMStar, calcRho, calcZetaLogDeriv, chiLogDeriv } from "@/shared/math/b1Star";
+import {
+  calcB1Star,
+  calcB1StarOverFHalf,
+  calcHStar,
+  calcMStar,
+  calcRho,
+  calcZetaLogDeriv,
+  chiLogDeriv,
+} from "@/shared/math/b1Star";
 import { calcAkSaddleTerms, chirpSumSpiral } from "@/shared/math/akSaddleTargets";
 import { bigSigmaWorldScale, computeBigSigmaGeometry, pointsMaxRadius, scalePoints } from "@/shared/math/bigSigmaSpiral";
 import { findNextRhoHalfIndex } from "@/shared/math/findRhoHalf";
 import { complex } from "@/shared/math/complex";
 import { calcRightAnglePoint } from "@/shared/math/rightAnglePoint";
+import { linkDirectionDeg } from "@/shared/math/linkDirection";
+import {
+  shouldShowSymmetricForwardSpiral,
+  symmetryAxisDirection,
+} from "@/shared/math/riemannSiegelTheta";
 
 const EXTEND_LINK_VALUES: readonly number[] = [0, 5000, 50000, 500000];
 
 const COLOR_LINKS_THICKNESS = 0.012;
+const FORWARD_SPIRAL_COLOR = 0x66d9ff;
+const SYMMETRIC_FORWARD_SPIRAL_COLOR = 0xff79c6;
+const SYMMETRY_AXIS_DARK_COLOR = 0xb8c4dc;
+const SYMMETRY_AXIS_LIGHT_COLOR = 0x334155;
 
 /** Live readout of the "extend until cross" result; polls the layer 3×/s. */
 export function ExtendCrossReadout(props: { get: () => string }) {
@@ -192,9 +211,9 @@ export function IndexTRow(props: {
 }
 
 /**
- * Hard-coded list of T values for known |Z|-champion peaks. The "champions" slider
- * below the index controls steps through this list, setting the app's T to the
- * chosen entry.
+ * Hard-coded list of T values for known |Z|-champion peaks, the thick champions. The
+ * "thick champions" slider steps through this list, setting the app's T to the chosen
+ * entry.
  */
 export const CHAMPIONS_T: readonly number[] = [
   0.8084933183567438, 1.2121388654437264, 1.6210630403109352, 1.891078398064838, 2.2105933352448712, 2.681236911856858, 3.310888306556337, 3.6748582007565322, 4.736396438239571, 5.14438467965411,
@@ -214,33 +233,41 @@ export const CHAMPIONS_T: readonly number[] = [
   254811.71107822267, 274282.74676055164, 276247.73285904166, 286049.6473075468, 302921.47071680817, 319912.8928922859, 326543.1770133147, 339201.7299099746, 359707.47455229267,
 ];
 
+const THIN_CHAMPIONS_T: readonly number[] = THIN_CHAMPIONS.map((champion) => champion.T);
+
 /**
- * Slider that steps through the CHAMPIONS_T list. Label "champions"; displays
- * the current champion number (1-indexed) and its T value beside the slider.
- * Local state holds the selected index so it stays where the user left it
- * even when T is changed elsewhere.
+ * Slider that steps through a fixed list of T values. Displays the current entry
+ * number (1-indexed) and its T value beside the slider. Local state holds the
+ * selected index so it stays where the user left it even when T is changed elsewhere.
  */
-export function ChampionsSlider(props: { onPick: (T: number) => void; currentT?: number }) {
+function TListSlider(props: {
+  label: string;
+  itemName: string;
+  values: readonly number[];
+  onPick: (T: number) => void;
+  currentT?: number;
+}) {
+  const { values } = props;
   const [idx, setIdx] = useState(0);
-  const T = CHAMPIONS_T[idx] ?? 0;
-  // Snap the slider to a champion when the app's T lands on one (e.g. the user
+  const T = values[idx] ?? 0;
+  // Snap the slider to an entry when the app's T lands on one (e.g. the user
   // clicked a champion dot in the critical strip). Tight tolerance so ordinary
   // scrubbing/animation passing nearby doesn't hijack the slider.
   const externalT = props.currentT;
   useEffect(() => {
     if (externalT === undefined) return;
     let best = -1, bestD = Infinity;
-    for (let i = 0; i < CHAMPIONS_T.length; i += 1) {
-      const d = Math.abs(CHAMPIONS_T[i]! - externalT);
+    for (let i = 0; i < values.length; i += 1) {
+      const d = Math.abs(values[i]! - externalT);
       if (d < bestD) { bestD = d; best = i; }
     }
     if (best >= 0 && bestD <= Math.max(1e-3, 1e-6 * Math.abs(externalT))) setIdx(best);
-  }, [externalT]);
+  }, [externalT, values]);
   const step = (delta: number) => {
-    const newIdx = Math.max(0, Math.min(CHAMPIONS_T.length - 1, idx + delta));
+    const newIdx = Math.max(0, Math.min(values.length - 1, idx + delta));
     if (newIdx === idx) return;
     setIdx(newIdx);
-    props.onPick(CHAMPIONS_T[newIdx] ?? 0);
+    props.onPick(values[newIdx] ?? 0);
   };
   const arrowStyle = {
     width: 16,
@@ -260,9 +287,9 @@ export function ChampionsSlider(props: { onPick: (T: number) => void; currentT?:
     createElement(
       "div",
       { className: "zest-control-row", style: { display: "flex", alignItems: "center", gap: 4 } },
-      createElement("span", { className: "zest-label" }, "zeta champions"),
-      createElement("button", { style: arrowStyle, title: "previous champion", onClick: () => { step(-1); } }, "◀"),
-      createElement("button", { style: arrowStyle, title: "next champion", onClick: () => { step(1); } }, "▶"),
+      createElement("span", { className: "zest-label" }, props.label),
+      createElement("button", { style: arrowStyle, title: `previous ${props.itemName}`, onClick: () => { step(-1); } }, "◀"),
+      createElement("button", { style: arrowStyle, title: `next ${props.itemName}`, onClick: () => { step(1); } }, "▶"),
       createElement(
         "span",
         { className: "zest-display-value", style: { fontVariantNumeric: "tabular-nums", marginLeft: "auto" } },
@@ -273,16 +300,41 @@ export function ChampionsSlider(props: { onPick: (T: number) => void; currentT?:
       type: "range",
       value: idx,
       min: 0,
-      max: CHAMPIONS_T.length - 1,
+      max: values.length - 1,
       step: 1,
       onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
         const newIdx = Number(e.target.value);
         setIdx(newIdx);
-        const newT = CHAMPIONS_T[newIdx] ?? 0;
+        const newT = values[newIdx] ?? 0;
         props.onPick(newT);
       },
     }),
   );
+}
+
+/**
+ * Slider through the thick champions in {@link CHAMPIONS_T}, where |Z| sets record highs.
+ */
+export function ChampionsSlider(props: { onPick: (T: number) => void; currentT?: number }) {
+  return createElement(TListSlider, {
+    ...props,
+    label: "thick champions",
+    itemName: "thick champion",
+    values: CHAMPIONS_T,
+  });
+}
+
+/**
+ * Slider through the thin champions in {@link THIN_CHAMPIONS}, the record-low tops of |Z|
+ * bumps between neighbouring zeros.
+ */
+export function ThinChampionsSlider(props: { onPick: (T: number) => void; currentT?: number }) {
+  return createElement(TListSlider, {
+    ...props,
+    label: "thin champions",
+    itemName: "thin champion",
+    values: THIN_CHAMPIONS_T,
+  });
 }
 
 /**
@@ -399,7 +451,7 @@ export function ZerosSlider(props: { onPick: (T: number) => void; currentT?: num
   }, [externalT, zeros]);
   useEffect(() => {
     let cancelled = false;
-    fetch(`${import.meta.env.BASE_URL}critical-strip-points/${encodeURIComponent("00 Zeta Zeros.csv")}`)
+    fetchStaticData(`${import.meta.env.BASE_URL}critical-strip-points/${encodeURIComponent("00 Zeta Zeros.csv")}`)
       .then((r) => r.text())
       .then((text) => {
         if (cancelled) return;
@@ -1003,23 +1055,120 @@ function disposeLine(line: THREE.Line, group: THREE.Group): void {
   if (!Array.isArray(mat)) mat.dispose();
 }
 
+/**
+ * Builds the dotted world-frame symmetry axis ℝ·i·e^{iψ/2} through the origin as
+ * two symmetric rays from (0, 0) so lineDistance starts at 0 at the origin
+ * (symmetric dots and no float32 phase drift under deep zoom), with dash/gap
+ * kept constant in CSS pixels via onBeforeRender.
+ */
+function buildSymmetryAxisLine(
+  dir: Point2,
+  span: number,
+  lightTheme: boolean,
+  group: THREE.Group,
+): THREE.LineSegments {
+  const z = 0.005;
+  const positions = new Float32Array([
+    0, 0, z,
+    span * dir.x, span * dir.y, z,
+    0, 0, z,
+    -span * dir.x, -span * dir.y, z,
+  ]);
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  const initWpp = lastWorldPerPixel > 0 ? lastWorldPerPixel : 0.012;
+  const mat = new THREE.LineDashedMaterial({
+    color: lightTheme ? SYMMETRY_AXIS_LIGHT_COLOR : SYMMETRY_AXIS_DARK_COLOR,
+    dashSize: 3 * initWpp,
+    gapSize: 4.5 * initWpp,
+  });
+  const segs = new THREE.LineSegments(geom, mat);
+  segs.computeLineDistances();
+  segs.onBeforeRender = (renderer, _scene, camera): void => {
+    if (!(camera instanceof THREE.OrthographicCamera)) return;
+    renderer.getSize(TEXT_SPRITE_VIEWPORT);
+    const worldPerPixel =
+      (camera.top - camera.bottom) /
+      Math.max(1, TEXT_SPRITE_VIEWPORT.y) /
+      parentUniformScale(segs);
+    lastWorldPerPixel = worldPerPixel;
+    mat.dashSize = 3 * worldPerPixel;
+    mat.gapSize = 4.5 * worldPerPixel;
+  };
+  group.add(segs);
+  return segs;
+}
+
+/**
+ * Builds a dotted ray from the world origin (0, 0) to a spiral's world-frame
+ * bisector point B₁ together with a constant-pixel endpoint dot at B₁, keeping
+ * dot/gap lengths constant in CSS pixels under camera zoom.
+ */
+function buildBisectorPointRay(
+  target: Point2,
+  color: number,
+  group: THREE.Group,
+): void {
+  const zLine = 0.008;
+  const linePos = new Float32Array([0, 0, zLine, target.x, target.y, zLine]);
+  const lineGeom = new THREE.BufferGeometry();
+  lineGeom.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
+  const initWpp = lastWorldPerPixel > 0 ? lastWorldPerPixel : 0.012;
+  const lineMat = new THREE.LineDashedMaterial({
+    color,
+    dashSize: 3 * initWpp,
+    gapSize: 3.5 * initWpp,
+  });
+  const ray = new THREE.Line(lineGeom, lineMat);
+  ray.computeLineDistances();
+  ray.onBeforeRender = (renderer, _scene, camera): void => {
+    if (!(camera instanceof THREE.OrthographicCamera)) return;
+    renderer.getSize(TEXT_SPRITE_VIEWPORT);
+    const worldPerPixel =
+      (camera.top - camera.bottom) /
+      Math.max(1, TEXT_SPRITE_VIEWPORT.y) /
+      parentUniformScale(ray);
+    lastWorldPerPixel = worldPerPixel;
+    lineMat.dashSize = 3 * worldPerPixel;
+    lineMat.gapSize = 3.5 * worldPerPixel;
+  };
+  group.add(ray);
+
+  const dotGeom = new THREE.BufferGeometry();
+  dotGeom.setAttribute(
+    "position",
+    new THREE.BufferAttribute(new Float32Array([target.x, target.y, 0.016]), 3),
+  );
+  const dotMat = new THREE.PointsMaterial({
+    color,
+    size: 7,
+    sizeAttenuation: false,
+    map: circleSprite(),
+    alphaTest: 0.5,
+    transparent: true,
+  });
+  group.add(new THREE.Points(dotGeom, dotMat));
+}
+
 /** On-screen half-size (CSS px) for every Targets reticle (origin, ζ, bisector, M*). */
 const TARGET_MARKER_PIXEL_RADIUS = 14 / 5;
 
 /**
  * Keeps a unit-geometry group at a constant on-screen size (CSS px) under an
- * orthographic camera — same zoom compensation as textSprite.
+ * orthographic camera — same zoom compensation as textSprite. `maxRadius`
+ * (parent units) stops the group outgrowing the geometry it annotates when
+ * the view is zoomed out.
  */
-function attachScreenSpaceScale(group: THREE.Group, pixelRadius: number): void {
+function attachScreenSpaceScale(group: THREE.Group, pixelRadius: number, maxRadius = Infinity): void {
   const applyScale = (renderer: THREE.WebGLRenderer, camera: THREE.Camera): void => {
     if (!(camera instanceof THREE.OrthographicCamera)) return;
     renderer.getSize(TEXT_SPRITE_VIEWPORT);
     const worldPerPixel = (camera.top - camera.bottom) / Math.max(1, TEXT_SPRITE_VIEWPORT.y);
     lastWorldPerPixel = worldPerPixel;
-    group.scale.setScalar((pixelRadius * worldPerPixel) / parentUniformScale(group));
+    group.scale.setScalar(Math.min((pixelRadius * worldPerPixel) / parentUniformScale(group), maxRadius));
   };
   if (lastWorldPerPixel > 0) {
-    group.scale.setScalar(pixelRadius * lastWorldPerPixel);
+    group.scale.setScalar(Math.min(pixelRadius * lastWorldPerPixel, maxRadius));
   }
   group.traverse((obj) => {
     if (obj === group) return;
@@ -1159,6 +1308,67 @@ function disposeOpenCircleMarker(marker: THREE.Group, parent: THREE.Group): void
   parent.remove(marker);
 }
 
+const LINK_ANGLE_COUNT = 20;
+// Mid-tone orange and grey so the marks read on both the dark and the light theme.
+const LINK_ANGLE_COLOR = 0xf76707;
+const LINK_ANGLE_AXIS_COLOR = 0x8a94a6;
+const LINK_ANGLE_ARC_PX = 14;
+const LINK_ANGLE_LABEL_PX = 10.4;
+
+/**
+ * Angle mark for link n at the joint where it starts: a short +x reference ray,
+ * an arc from +x to the link's direction `deg`, and "n=…" over "…°" just outside
+ * the arc's midpoint. The arc keeps a fixed on-screen radius, capped at 40% of
+ * the link so it still ends on the link when zoomed out.
+ */
+function buildLinkAngleMark(joint: Point2, n: number, deg: number, linkLength: number): THREE.Group {
+  const group = new THREE.Group();
+  group.position.set(joint.x, joint.y, 0.085);
+
+  const axisGeom = new THREE.BufferGeometry();
+  axisGeom.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1.35, 0, 0]), 3));
+  group.add(new THREE.Line(axisGeom, new THREE.LineBasicMaterial({ color: LINK_ANGLE_AXIS_COLOR })));
+
+  const rad = (deg * Math.PI) / 180;
+  const segs = Math.max(2, Math.ceil(Math.abs(deg) / 6));
+  const arcPos = new Float32Array((segs + 1) * 3);
+  for (let i = 0; i <= segs; i += 1) {
+    const a = (i / segs) * rad;
+    arcPos[i * 3] = Math.cos(a);
+    arcPos[i * 3 + 1] = Math.sin(a);
+  }
+  const arcGeom = new THREE.BufferGeometry();
+  arcGeom.setAttribute("position", new THREE.BufferAttribute(arcPos, 3));
+  group.add(new THREE.Line(arcGeom, new THREE.LineBasicMaterial({ color: LINK_ANGLE_COLOR })));
+
+  attachScreenSpaceScale(group, LINK_ANGLE_ARC_PX, 0.4 * linkLength);
+
+  const css = akCssColor(LINK_ANGLE_COLOR);
+  const nLabel = textSprite(`n=${n}`, css, LINK_ANGLE_LABEL_PX);
+  const degLabel = textSprite(`${deg.toFixed(1)}°`, css, LINK_ANGLE_LABEL_PX);
+  const widthPx = (label: THREE.Sprite): number => {
+    const size = imagePixelSize(label.material.map?.image);
+    return size === null ? LINK_ANGLE_LABEL_PX * 2 : LINK_ANGLE_LABEL_PX * (size.width / size.height);
+  };
+  const nWidth = widthPx(nLabel);
+  const degWidth = widthPx(degLabel);
+  const ux = Math.cos(rad / 2);
+  const uy = Math.sin(rad / 2);
+  // Push the two-line block out along the arc's mid-direction until its near edge clears the arc by 3 px.
+  const push = 3 + (Math.abs(ux) * Math.max(nWidth, degWidth)) / 2 + Math.abs(uy) * LINK_ANGLE_LABEL_PX;
+  const ox = ux * push;
+  const oy = uy * push;
+  nLabel.center.set(0.5 - ox / nWidth, 0.5 - (oy + LINK_ANGLE_LABEL_PX / 2) / LINK_ANGLE_LABEL_PX);
+  degLabel.center.set(0.5 - ox / degWidth, 0.5 - (oy - LINK_ANGLE_LABEL_PX / 2) / LINK_ANGLE_LABEL_PX);
+  for (const label of [nLabel, degLabel]) {
+    label.position.set(ux, uy, 0);
+    // textSprite sized itself for an unscaled parent; undo this group's initial scale so frame 0 is right too.
+    if (group.scale.x > 0) label.scale.divideScalar(group.scale.x);
+    group.add(label);
+  }
+  return group;
+}
+
 /** Bisector midpoint modes for the Targets option-toggle. */
 const BISECTOR_POINT_OPTIONS = [
   { label: "Off" },
@@ -1185,6 +1395,7 @@ const ONE_MINUS_RHO_POINT_COLOR = 0x3498db;
 const ZETA_LOG_DERIV_COLOR = 0x2ecc71;
 const CHI_LOG_DERIV_COLOR = 0x9b59b6;
 const H_STAR_COLOR = 0xff4dff;
+const B1_STAR_OVER_F_COLOR = 0xf59e0b;
 const AK_G0_COLOR = 0xf1c40f;
 const AK_Q0_COLOR = 0x1abc9c;
 const AK_Q1_COLOR = 0x5dade2;
@@ -1215,11 +1426,16 @@ export class SpiralWorkspaceLayer {
   private oneMinusRhoMarker: THREE.Group | null = null;
   private zetaLogDerivMarker: THREE.Group | null = null;
   private chiLogDerivMarker: THREE.Group | null = null;
+  private b1StarOverFMarker: THREE.Group | null = null;
   private bisectorMarkers: THREE.Group | null = null;
   private colorLinksMeshes: THREE.Mesh[] = [];
   private currentGeometry: ZetaSpiralGeometry | null = null;
 
   // Forward variants
+  private symmetricForwardLine: THREE.Line | null = null;
+  private symmetryAxisLine: THREE.LineSegments | null = null;
+  private symmetryAxisObject: THREE.Group | null = null;
+  private bisectorPointRaysCount = 0;
   private reflectLine: THREE.Line | null = null;
   private halfSigmaLine: THREE.Line | null = null;
   private reverseLine: THREE.Line | null = null;
@@ -1278,6 +1494,7 @@ export class SpiralWorkspaceLayer {
   private showChiLogDeriv = false;
   private showHStar = false;
   private hStarObject: THREE.Group | null = null;
+  private showB1StarOverF = false;
   private showAkG0 = false;
   private showAkQ0 = false;
   private showAkQ1 = false;
@@ -1378,6 +1595,8 @@ export class SpiralWorkspaceLayer {
   private mediantsObject: THREE.Group | null = null;
   private showRecipSqrtJoints = false;
   private recipSqrtJointsObject: THREE.Group | null = null;
+  private showLinkAngles = false;
+  private linkAnglesObject: THREE.Group | null = null;
   private showGapEdges = false;
   private gapEdgesObject: THREE.Group | null = null;
   private showNearZeroP = false;
@@ -1386,7 +1605,8 @@ export class SpiralWorkspaceLayer {
   private widthGapsObject: THREE.Group | null = null;
   private showWidthGaps2 = false;
   private widthGaps2Object: THREE.Group | null = null;
-  private colorLinks = 0;
+  private showSymmetryAxis = false;
+  private colorLinks = 1;
   private imported: Point2[] = [];
   private lastComputeTimeMs = 0;
   // Wall time of the most recent full rebuild() (math + scene construction),
@@ -1543,6 +1763,13 @@ export class SpiralWorkspaceLayer {
 
   public getShowHStar(): boolean { return this.showHStar; }
 
+  public setShowB1StarOverF(value: boolean): void {
+    this.showB1StarOverF = value;
+    this.rebuild();
+  }
+
+  public getShowB1StarOverF(): boolean { return this.showB1StarOverF; }
+
   public setShowAkG0(value: boolean): void {
     this.showAkG0 = value;
     this.rebuild();
@@ -1623,6 +1850,9 @@ export class SpiralWorkspaceLayer {
   public setShowMediants(value: boolean): void { this.showMediants = value; this.rebuild(); }
   public getShowRecipSqrtJoints(): boolean { return this.showRecipSqrtJoints; }
   public setShowRecipSqrtJoints(value: boolean): void { this.showRecipSqrtJoints = value; this.rebuild(); }
+  public getShowLinkAngles(): boolean { return this.showLinkAngles; }
+  public setShowLinkAngles(value: boolean): void { this.showLinkAngles = value; this.rebuild(); }
+  public getLinkAngleMarkCount(): number { return this.linkAnglesObject?.children.length ?? 0; }
   public getShowGapEdges(): boolean { return this.showGapEdges; }
   public setShowGapEdges(value: boolean): void { this.showGapEdges = value; this.rebuild(); }
   public getShowNearZeroP(): boolean { return this.showNearZeroP; }
@@ -1733,6 +1963,9 @@ export class SpiralWorkspaceLayer {
   public setLightTheme(value: boolean): void {
     this.lightTheme = value;
     document.documentElement.classList.toggle("light-theme", value);
+    if (this.symmetryAxisLine !== null && this.symmetryAxisLine.material instanceof THREE.LineDashedMaterial) {
+      this.symmetryAxisLine.material.color.setHex(value ? SYMMETRY_AXIS_LIGHT_COLOR : SYMMETRY_AXIS_DARK_COLOR);
+    }
     let node: THREE.Object3D = this.group;
     while (node.parent !== null) node = node.parent;
     if (node instanceof THREE.Scene) {
@@ -1758,6 +1991,11 @@ export class SpiralWorkspaceLayer {
   public getShowOrigin(): boolean { return this.showOrigin; }
   public getShowZetaEndpoint(): boolean { return this.showZetaEndpoint; }
   public getShowBisectorPoint(): number { return this.showBisectorPoint; }
+  public getShowSymmetryAxis(): boolean { return this.showSymmetryAxis; }
+  public setShowSymmetryAxis(value: boolean): void { this.showSymmetryAxis = value; this.rebuild(); }
+  public isSymmetricForwardDisplayed(): boolean { return this.symmetricForwardLine !== null; }
+  public isSymmetryAxisDisplayed(): boolean { return this.symmetryAxisLine !== null; }
+  public getBisectorPointRaysCount(): number { return this.bisectorPointRaysCount; }
   public getColorLinks(): number { return this.colorLinks; }
   public setColorLinks(value: number): void { this.colorLinks = value; this.rebuild(); }
   public getSpiralReflect(): boolean { return this.spiralReflect; }
@@ -1796,6 +2034,7 @@ export class SpiralWorkspaceLayer {
     this.clearOneMinusRhoMarker();
     this.clearZetaLogDerivMarker();
     this.clearChiLogDerivMarker();
+    this.clearB1StarOverFMarker();
     this.clearAkTargetsObject();
     this.group.removeFromParent();
   }
@@ -1881,7 +2120,8 @@ export class SpiralWorkspaceLayer {
         id: "zeta-display",
         contributorId: "workspace:zeta-display",
         title: "Spiral display",
-        order: 9,
+        order: 2,
+        defaultCollapsed: false,
         CustomPanel: this.matrixPanel,
         controls: [
           {
@@ -1903,6 +2143,16 @@ export class SpiralWorkspaceLayer {
                 this.setDrawMode(value as ZetaDrawMode);
                 ctx.requestToolboxRefresh();
               }
+            },
+          },
+          {
+            kind: "toggle",
+            id: "show-symmetry-axis",
+            label: "Symmetry axis ie^{iψ/2}",
+            value: this.showSymmetryAxis,
+            onChange: (value: boolean) => {
+              this.setShowSymmetryAxis(value);
+              ctx.requestToolboxRefresh();
             },
           },
           {
@@ -2016,7 +2266,8 @@ export class SpiralWorkspaceLayer {
         id: "targets",
         contributorId: "workspace:targets",
         title: "Basic Targets",
-        order: 16,
+        order: 4,
+        defaultCollapsed: true,
         controls: [
           {
             kind: "toggle",
@@ -2055,7 +2306,8 @@ export class SpiralWorkspaceLayer {
         id: "n-star-targets",
         contributorId: "workspace:n-star-targets",
         title: "N* Targets",
-        order: 17,
+        order: 5,
+        defaultCollapsed: true,
         controls: [
           {
             kind: "toggle",
@@ -2147,6 +2399,16 @@ export class SpiralWorkspaceLayer {
               ctx.requestToolboxRefresh();
             },
           },
+          {
+            kind: "toggle",
+            id: "show-b1-star-over-f",
+            label: "Show B₁*(½+it)/f(½+it)",
+            value: this.showB1StarOverF,
+            onChange: (value: boolean) => {
+              this.setShowB1StarOverF(value);
+              ctx.requestToolboxRefresh();
+            },
+          },
         ],
       },
       {
@@ -2154,6 +2416,7 @@ export class SpiralWorkspaceLayer {
         contributorId: "workspace:ak-targets",
         title: "AK Targets",
         order: 18,
+        defaultCollapsed: true,
         controls: [
           {
             kind: "toggle",
@@ -2326,7 +2589,7 @@ export class SpiralWorkspaceLayer {
         id: "yin-yang",
         contributorId: "workspace:yin-yang",
         title: "yin yang",
-        order: 21,
+        order: 6,
         defaultCollapsed: true,
         controls: [
           {
@@ -2406,9 +2669,19 @@ export class SpiralWorkspaceLayer {
         id: "misc-toggles",
         contributorId: "workspace:misc-toggles",
         title: "misc toggles",
-        order: 100,
+        order: 7,
         defaultCollapsed: true,
         controls: [
+          {
+            kind: "toggle",
+            id: "show-link-angles",
+            label: "αₙ = −t ln n",
+            value: this.showLinkAngles,
+            onChange: (value: boolean) => {
+              this.setShowLinkAngles(value);
+              ctx.requestToolboxRefresh();
+            },
+          },
           {
             kind: "toggle",
             id: "show-recip-sqrt-joints",
@@ -2755,6 +3028,12 @@ export class SpiralWorkspaceLayer {
     this.chiLogDerivMarker = null;
   }
 
+  private clearB1StarOverFMarker(): void {
+    if (this.b1StarOverFMarker === null) return;
+    disposeOpenCircleMarker(this.b1StarOverFMarker, this.group);
+    this.b1StarOverFMarker = null;
+  }
+
   /**
    * Extend every active spiral link-by-link from the start of its divergent
    * tail, and stop at the first step where the newest link of one active
@@ -2974,6 +3253,25 @@ export class SpiralWorkspaceLayer {
     this.rightAngleObject = null;
   }
 
+  private clearSymmetryAxisObject(): void {
+    this.symmetryAxisLine = null;
+    this.bisectorPointRaysCount = 0;
+    if (this.symmetryAxisObject === null) return;
+    this.symmetryAxisObject.traverse((obj) => {
+      if (obj instanceof THREE.Line || obj instanceof THREE.LineSegments) {
+        obj.geometry.dispose();
+        const mat = obj.material;
+        if (!Array.isArray(mat)) mat.dispose();
+      } else if (obj instanceof THREE.Points) {
+        obj.geometry.dispose();
+        const mat = obj.material;
+        if (!Array.isArray(mat)) mat.dispose();
+      }
+    });
+    this.group.remove(this.symmetryAxisObject);
+    this.symmetryAxisObject = null;
+  }
+
   private clearAkTargetsObject(): void {
     if (this.akTargetsObject === null) return;
     this.akTargetsObject.traverse((obj) => {
@@ -3024,6 +3322,8 @@ export class SpiralWorkspaceLayer {
     this.clearMStarObject();
     this.clearHStarObject();
     this.clearAkTargetsObject();
+    this.clearSymmetryAxisObject();
+    if (this.symmetricForwardLine) { disposeLine(this.symmetricForwardLine, this.group); this.symmetricForwardLine = null; }
     if (this.reflectLine) { disposeLine(this.reflectLine, this.group); this.reflectLine = null; }
     if (this.halfSigmaLine) { disposeLine(this.halfSigmaLine, this.group); this.halfSigmaLine = null; }
     if (this.reverseLine) { disposeLine(this.reverseLine, this.group); this.reverseLine = null; }
@@ -3163,6 +3463,7 @@ export class SpiralWorkspaceLayer {
     this.fareyJointsObject = disposeGroup(this.fareyJointsObject);
     this.mediantsObject = disposeGroup(this.mediantsObject);
     this.recipSqrtJointsObject = disposeGroup(this.recipSqrtJointsObject);
+    this.linkAnglesObject = disposeGroup(this.linkAnglesObject);
     this.gapEdgesObject = disposeGroup(this.gapEdgesObject);
     this.nearZeroPObject = disposeGroup(this.nearZeroPObject);
     this.widthGapsObject = disposeGroup(this.widthGapsObject);
@@ -3240,6 +3541,7 @@ export class SpiralWorkspaceLayer {
     this.clearOneMinusRhoMarker();
     this.clearZetaLogDerivMarker();
     this.clearChiLogDerivMarker();
+    this.clearB1StarOverFMarker();
     this.clearAkTargetsObject();
 
     const computeStart = performance.now();
@@ -3292,10 +3594,81 @@ export class SpiralWorkspaceLayer {
     }
 
     const filtered = filterJointsForDrawMode(geometry.joints, this.drawMode, geometry.middleIndex);
+    let symRadiusScaled = 0;
 
     if (this.spiralVisible) {
       this.line = buildLine(filtered, 0x66d9ff, this.group);
       this.applyColorLinksHighlights(geometry.joints, geometry.middleIndex, true);
+      if (shouldShowSymmetricForwardSpiral(this.sigma, this.showSymmetryAxis)) {
+        const symGeom = computeEmsSpiralGeometry({
+          sigma: 1 - this.sigma,
+          index: this.index,
+          usePolyImag: this.usePolyImag,
+          extendSpiralCount: this.extendSpiralCount,
+        });
+        const rawSymScaled = scalePoints(symGeom.joints, this.displayScale);
+        const symScaled: Point2[] = [];
+        for (const p of rawSymScaled) {
+          if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || Math.abs(p.x) >= 1e37 || Math.abs(p.y) >= 1e37) {
+            break;
+          }
+          symScaled.push(p);
+        }
+        if (symScaled.length >= 2) {
+          symRadiusScaled = pointsMaxRadius(symScaled);
+          const symFiltered = filterJointsForDrawMode(symScaled, this.drawMode, symGeom.middleIndex);
+          this.symmetricForwardLine = buildLine(symFiltered, SYMMETRIC_FORWARD_SPIRAL_COLOR, this.group);
+          this.applyColorLinksHighlights(symScaled, symGeom.middleIndex, true);
+        }
+      }
+    }
+
+    if (this.showSymmetryAxis) {
+      const wrap = new THREE.Group();
+      const t = indexToImag(this.index, this.usePolyImag);
+      const dir = symmetryAxisDirection(this.sigma, t);
+      const maxDisplayedRadius = Math.max(chainRadius * this.displayScale, symRadiusScaled, 1);
+      const span = Math.max(200, 12 * maxDisplayedRadius);
+      this.symmetryAxisLine = buildSymmetryAxisLine(dir, span, this.lightTheme, wrap);
+
+      if (shouldShowSymmetricForwardSpiral(this.sigma, this.showSymmetryAxis)) {
+        const bPrimary = calcWorldBisectorPoint(this.sigma, this.index, this.usePolyImag);
+        if (bPrimary !== null) {
+          const scaledPrimary: Point2 = {
+            x: bPrimary.x * this.displayScale,
+            y: bPrimary.y * this.displayScale,
+          };
+          if (
+            Number.isFinite(scaledPrimary.x) &&
+            Number.isFinite(scaledPrimary.y) &&
+            Math.abs(scaledPrimary.x) < 1e36 &&
+            Math.abs(scaledPrimary.y) < 1e36
+          ) {
+            buildBisectorPointRay(scaledPrimary, FORWARD_SPIRAL_COLOR, wrap);
+            this.bisectorPointRaysCount += 1;
+          }
+        }
+
+        const bSymmetric = calcWorldBisectorPoint(1 - this.sigma, this.index, this.usePolyImag);
+        if (bSymmetric !== null) {
+          const scaledSymmetric: Point2 = {
+            x: bSymmetric.x * this.displayScale,
+            y: bSymmetric.y * this.displayScale,
+          };
+          if (
+            Number.isFinite(scaledSymmetric.x) &&
+            Number.isFinite(scaledSymmetric.y) &&
+            Math.abs(scaledSymmetric.x) < 1e36 &&
+            Math.abs(scaledSymmetric.y) < 1e36
+          ) {
+            buildBisectorPointRay(scaledSymmetric, SYMMETRIC_FORWARD_SPIRAL_COLOR, wrap);
+            this.bisectorPointRaysCount += 1;
+          }
+        }
+      }
+
+      this.group.add(wrap);
+      this.symmetryAxisObject = wrap;
     }
 
 
@@ -3701,6 +4074,24 @@ export class SpiralWorkspaceLayer {
         });
         grp.add(new THREE.Points(dg, dm));
         this.mediantsObject = grp;
+        this.group.add(grp);
+      }
+    }
+
+    // --- αₙ = −t ln n angle marks on the first LINK_ANGLE_COUNT links ---
+    // Joint n is joints[n−1], where link n starts; its arc runs from +x to link n.
+    if (this.showLinkAngles) {
+      const joints = geometry.joints;
+      const count = Math.min(LINK_ANGLE_COUNT, joints.length - 1);
+      if (count > 0) {
+        const grp = new THREE.Group();
+        for (let n = 1; n <= count; n += 1) {
+          const start = joints[n - 1]!;
+          const end = joints[n]!;
+          const length = Math.hypot(end.x - start.x, end.y - start.y);
+          grp.add(buildLinkAngleMark(start, n, linkDirectionDeg(geometry.imaginary, n), length));
+        }
+        this.linkAnglesObject = grp;
         this.group.add(grp);
       }
     }
@@ -5381,6 +5772,19 @@ export class SpiralWorkspaceLayer {
         );
         this.group.add(wrap);
         this.hStarObject = wrap;
+      }
+    }
+
+    // Critical-line ratio B₁*(½+it) / f(½+it) as an Argand point (paper eq. 47).
+    // Crosses (−∞, 0) exclusively at retrograde (oval-enclosed) ζ-zeros and
+    // hits (0, +∞) at prograde ζ-zeros; its unwrapped angle is 2π(M*(T) − ½).
+    if (this.showB1StarOverF) {
+      const ratio = calcB1StarOverFHalf(this.index);
+      if (Number.isFinite(ratio.re) && Number.isFinite(ratio.im)) {
+        this.b1StarOverFMarker = createOpenCircleMarker(B1_STAR_OVER_F_COLOR);
+        addOpenCircleLabel(this.b1StarOverFMarker, "B₁*(½+it)/f(½+it)", B1_STAR_OVER_F_COLOR);
+        this.b1StarOverFMarker.position.set(ratio.re, ratio.im, 0.015);
+        this.group.add(this.b1StarOverFMarker);
       }
     }
 

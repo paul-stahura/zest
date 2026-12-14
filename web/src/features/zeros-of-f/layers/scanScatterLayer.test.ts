@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 import { ScanScatterLayer } from "@/features/zeros-of-f/layers/scanScatterLayer";
-import { DEFAULT_STATE } from "@/features/zeros-of-f/types";
+import { DEFAULT_STATE, type DisplayControlsState } from "@/features/zeros-of-f/types";
 import type { ScanLine } from "@/shared/scan/scanBackend";
 
 function makeLine(sigma: number, tValues: number[]): ScanLine {
@@ -32,7 +32,87 @@ function firstPoints(parent: THREE.Group): THREE.Points {
   return points;
 }
 
+function firstColor(parent: THREE.Group): number[] {
+  return Array.from(firstPoints(parent).geometry.getAttribute("color").array.slice(0, 3));
+}
+
 describe("ScanScatterLayer", () => {
+  it("paints grayscale dots white on black and near-black on white", () => {
+    const parent = new THREE.Group();
+    const grayscale: DisplayControlsState = { ...DEFAULT_STATE.display, colorMode: "grayscale" };
+    const layer = new ScanScatterLayer(parent, grayscale);
+    try {
+      layer.appendPoints([-12], [4.1], [0.2]);
+      expect(firstColor(parent)).toEqual([255, 255, 255]);
+      layer.setDisplay({ ...grayscale, colorTheme: "white" });
+      expect(firstColor(parent)).toEqual([17, 17, 17]);
+    } finally {
+      layer.dispose();
+    }
+  });
+
+  it("darkens a pale forced grayscale tint on the white backdrop, keeping its hue", () => {
+    const parent = new THREE.Group();
+    const whiteGrayscale: DisplayControlsState = {
+      ...DEFAULT_STATE.display,
+      colorMode: "grayscale",
+      colorTheme: "white",
+    };
+    const layer = new ScanScatterLayer(parent, whiteGrayscale, { forceColor: [90 / 255, 160 / 255, 1] });
+    try {
+      layer.appendPoints([-12], [4.1], [0.2]);
+      expect(firstColor(parent)).toEqual([76, 135, 215]);
+    } finally {
+      layer.dispose();
+    }
+  });
+
+  it("turns a forced yellow tint gold on the white backdrop instead of olive", () => {
+    const parent = new THREE.Group();
+    const grayscale: DisplayControlsState = { ...DEFAULT_STATE.display, colorMode: "grayscale" };
+    const layer = new ScanScatterLayer(parent, grayscale, { forceColor: [1, 1, 0] });
+    try {
+      layer.appendPoints([-12], [4.1], [0.2]);
+      expect(firstColor(parent)).toEqual([255, 255, 0]);
+      layer.setDisplay({ ...grayscale, colorTheme: "white" });
+      expect(firstColor(parent)).toEqual([247, 166, 0]);
+    } finally {
+      layer.dispose();
+    }
+  });
+
+  it("paints the yellow spectrum quarter gold on the white backdrop", () => {
+    const parent = new THREE.Group();
+    const spectrum: DisplayControlsState = { ...DEFAULT_STATE.display, colorMode: "spectrum" };
+    const layer = new ScanScatterLayer(parent, spectrum);
+    try {
+      layer.appendPoints([-12], [7.375], [0.2]);
+      expect(firstColor(parent)).toEqual([255, 255, 0]);
+      layer.setDisplay({ ...spectrum, colorTheme: "white" });
+      expect(firstColor(parent)).toEqual([247, 166, 0]);
+    } finally {
+      layer.dispose();
+    }
+  });
+
+  it("repaints the dots with the fade spectrum, on either backdrop, and back with stark", () => {
+    const parent = new THREE.Group();
+    const stark: DisplayControlsState = { ...DEFAULT_STATE.display, colorMode: "spectrum" };
+    const layer = new ScanScatterLayer(parent, stark);
+    try {
+      layer.appendPoints([-12], [7.375], [0.2]);
+      expect(firstColor(parent)).toEqual([255, 255, 0]);
+      layer.setDisplay({ ...stark, spectrumStyle: "fade" });
+      expect(firstColor(parent)).toEqual([255, 128, 0]);
+      layer.setDisplay({ ...stark, spectrumStyle: "fade", colorTheme: "white" });
+      expect(firstColor(parent)).toEqual([255, 128, 0]);
+      layer.setDisplay(stark);
+      expect(firstColor(parent)).toEqual([255, 255, 0]);
+    } finally {
+      layer.dispose();
+    }
+  });
+
   it("preserves point data when appending multiple scan lines as a batch", () => {
     const parent = new THREE.Group();
     const layer = new ScanScatterLayer(parent, DEFAULT_STATE.display);
@@ -50,6 +130,23 @@ describe("ScanScatterLayer", () => {
         { sigma: -10, t: 2, yVal: 0.2 },
         { sigma: -9, t: 3, yVal: 0.3 },
       ]);
+    } finally {
+      layer.dispose();
+    }
+  });
+
+  it("leaves a hidden cloud out of the painted count and keeps the stored points", () => {
+    const parent = new THREE.Group();
+    const layer = new ScanScatterLayer(parent, DEFAULT_STATE.display);
+    try {
+      layer.appendPoints([-12, -8], [4.1, 5.8], [0.2, 0.3]);
+      expect(layer.getPaintedCount()).toBe(2);
+      layer.setVisible(false);
+      expect(layer.getDrawnCount()).toBe(2);
+      expect(layer.getPaintedCount()).toBe(0);
+      layer.setVisible(true);
+      parent.visible = false;
+      expect(layer.getPaintedCount()).toBe(0);
     } finally {
       layer.dispose();
     }
@@ -77,6 +174,7 @@ describe("ScanScatterLayer", () => {
       expect(color.version).toBe(colorVersion);
       expect(points.geometry.drawRange.count).toBe(3);
       expect(layer.getDrawnCount()).toBe(2);
+      expect(layer.getPaintedCount()).toBe(2);
       const stored: number[] = [];
       layer.forEachPoint((_sigma, t) => stored.push(t));
       expect(stored).toEqual([4.1, 5.8, 6.1]);
@@ -114,7 +212,7 @@ describe("ScanScatterLayer", () => {
       ...DEFAULT_STATE.display,
       fracTFilterKind: "range" as const,
       fracTQuarterEnabled: true,
-      fracTQuarterPreset: "q25" as const,
+      fracTQuarters: { q0: false, q25: true, q50: false, q75: false },
       fracTTwinNudge: true,
     };
     const layer = new ScanScatterLayer(parent, display);

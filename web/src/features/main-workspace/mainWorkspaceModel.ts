@@ -14,7 +14,15 @@ import {
   parseMainWorkspaceSerializedState,
   validMainWorkspaceSerializedState,
 } from "@/features/main-workspace/validation/validMainWorkspaceSerializedState";
-import { SpiralWorkspaceLayer, IndexTRow, IntegerPartTRow, ChampionsSlider, ZerosSlider, RhoHalfStepper } from "@/features/main-workspace/spiralWorkspaceLayer";
+import {
+  SpiralWorkspaceLayer,
+  IndexTRow,
+  IntegerPartTRow,
+  ChampionsSlider,
+  ThinChampionsSlider,
+  ZerosSlider,
+  RhoHalfStepper,
+} from "@/features/main-workspace/spiralWorkspaceLayer";
 import { createElement, useState, useEffect } from "react";
 import { indexToImag, imagToIndex } from "@/shared/math/zetaEms";
 import { riemannSiegelTheta } from "@/shared/math/riemannSiegelTheta";
@@ -41,8 +49,9 @@ function isCameraFrame(value: string): value is CameraFrame {
 
 /**
  * Animation speed slider that snaps back to 0 on release unless `hold` is true.
+ * Shared between the Main workspace and tabs that mirror its top T/σ transport controls.
  */
-function AnimationSpeedRow(props: {
+export function AnimationSpeedRow(props: {
   value: number;
   range: number;
   hold: boolean;
@@ -86,8 +95,9 @@ function AnimationSpeedRow(props: {
 
 /**
  * One row containing the animation-mode dropdown on the left and a "hold" checkbox on the right.
+ * Shared between the Main workspace and tabs that mirror its top T/σ transport controls.
  */
-function AnimationModeAndHoldRow(props: {
+export function AnimationModeAndHoldRow(props: {
   mode: "coarse" | "fine" | "fast";
   hold: boolean;
   onModeChange: (m: "coarse" | "fine" | "fast") => void;
@@ -565,6 +575,7 @@ export class MainWorkspaceModel implements VisualizationModel {
       showZetaLogDeriv: this.spiral.getShowZetaLogDeriv(),
       showChiLogDeriv: this.spiral.getShowChiLogDeriv(),
       showHStar: this.spiral.getShowHStar(),
+      showB1StarOverF: this.spiral.getShowB1StarOverF(),
       showAkG0: this.spiral.getShowAkG0(),
       showAkQ0: this.spiral.getShowAkQ0(),
       showAkQ1: this.spiral.getShowAkQ1(),
@@ -572,6 +583,7 @@ export class MainWorkspaceModel implements VisualizationModel {
       showAkQ3: this.spiral.getShowAkQ3(),
       showAkQ4: this.spiral.getShowAkQ4(),
       showAkSum: this.spiral.getShowAkSum(),
+      showSymmetryAxis: this.spiral.getShowSymmetryAxis(),
       colorLinks: this.spiral.getColorLinks(),
       spiralVisible: this.spiral.getSpiralVisible(),
       spiralFirstHalf: this.spiral.getSpiralFirstHalf(),
@@ -628,6 +640,38 @@ export class MainWorkspaceModel implements VisualizationModel {
 
   public getCriticalStripPosition(): { index: number; sigma: number } {
     return { index: this.spiral.getIndex(), sigma: this.spiral.getSigma() };
+  }
+
+  /**
+   * Returns true when the symmetrical forward spiral (1 − σ) polyline is
+   * currently rendered in the scene (shown whenever Forward Spiral is on and σ ≠ 1/2).
+   */
+  public isSymmetricForwardDisplayed(): boolean {
+    return this.spiral.isSymmetricForwardDisplayed();
+  }
+
+  /**
+   * Returns true when the dotted world-frame symmetry axis ℝ·i·e^{iψ/2}
+   * is currently rendered in the scene.
+   */
+  public isSymmetryAxisDisplayed(): boolean {
+    return this.spiral.isSymmetryAxisDisplayed();
+  }
+
+  /**
+   * Returns the number of bisector-point rays (origin → B₁(s₀) and origin → B₁(s₀*))
+   * currently rendered alongside the symmetry axis (2 when on and σ ≠ 1/2, else 0).
+   */
+  public getBisectorPointRaysCount(): number {
+    return this.spiral.getBisectorPointRaysCount();
+  }
+
+  /**
+   * Returns the number of αₙ = −t ln n angle marks currently drawn: one per link
+   * for the first 20 links, fewer when the spiral has fewer links, 0 when off.
+   */
+  public getLinkAngleMarkCount(): number {
+    return this.spiral.getLinkAngleMarkCount();
   }
 
   /** State for the joint-angle overlay graph (drawn in the viewport).
@@ -748,40 +792,12 @@ export class MainWorkspaceModel implements VisualizationModel {
       },
       {
         kind: "custom",
-        id: "champions-slider",
-        render: () => createElement(ChampionsSlider, {
-          currentT: this.spiral.getIndex(),
-          onPick: (T: number) => {
-            const v = Math.max(0, Math.min(10000 - 1e-9, T));
-            this.spiral.setIndex(v);
-            this.remainder.setIndex(this.spiral.getIndex());
-            this.syncCharLayers(this.spiral.getIndex(), this.spiral.getSigma(), this.spiral.getUsePolyImag());
-            ctx.requestToolboxRefresh();
-          },
-        }),
-      },
-      {
-        kind: "custom",
         id: "abs-zeta-readout",
         render: () => createElement(AbsZetaRow, {
           getAbs: () => {
             const g = this.spiral.getCurrentGeometry();
             if (g === null) return 0;
             return Math.hypot(g.zeta.x, g.zeta.y);
-          },
-        }),
-      },
-      {
-        kind: "custom",
-        id: "zeros-slider",
-        render: () => createElement(ZerosSlider, {
-          currentT: this.spiral.getIndex(),
-          onPick: (T: number) => {
-            const v = Math.max(0, Math.min(10000 - 1e-9, T));
-            this.spiral.setIndex(v);
-            this.remainder.setIndex(this.spiral.getIndex());
-            this.syncCharLayers(this.spiral.getIndex(), this.spiral.getSigma(), this.spiral.getUsePolyImag());
-            ctx.requestToolboxRefresh();
           },
         }),
       },
@@ -906,13 +922,46 @@ export class MainWorkspaceModel implements VisualizationModel {
       return section;
     });
 
+    const jumpToT = (T: number) => {
+      const v = Math.max(0, Math.min(10000 - 1e-9, T));
+      this.spiral.setIndex(v);
+      this.remainder.setIndex(this.spiral.getIndex());
+      this.syncCharLayers(this.spiral.getIndex(), this.spiral.getSigma(), this.spiral.getUsePolyImag());
+      ctx.requestToolboxRefresh();
+    };
+    const zerosAndChampions: ToolboxSection = {
+      id: "zeros-and-champions",
+      contributorId: "workspace:zeros-and-champions",
+      title: "zeros and zeta champions",
+      order: 1.5,
+      defaultCollapsed: true,
+      controls: [
+        {
+          kind: "custom",
+          id: "zeros-slider",
+          render: () => createElement(ZerosSlider, { currentT: this.spiral.getIndex(), onPick: jumpToT }),
+        },
+        {
+          kind: "custom",
+          id: "champions-slider",
+          render: () => createElement(ChampionsSlider, { currentT: this.spiral.getIndex(), onPick: jumpToT }),
+        },
+        {
+          kind: "custom",
+          id: "thin-champions-slider",
+          render: () => createElement(ThinChampionsSlider, { currentT: this.spiral.getIndex(), onPick: jumpToT }),
+        },
+      ],
+    };
+
     return aggregateToolboxSections([
       ...sectionsWithAnim,
+      zerosAndChampions,
+      ...this.remainder.getToolSections(ctx),
       ...this.lFunction.getToolSections(ctx),
       ...this.hurwitzMachine.getToolSections(ctx),
       ...this.hurwitzMidPerp.getToolSections(ctx),
       ...this.hurwitzFormula.getToolSections(ctx),
-      ...this.remainder.getToolSections(ctx),
     ]);
   }
 
@@ -1039,6 +1088,7 @@ export class MainWorkspaceModel implements VisualizationModel {
     this.spiral.setShowZetaLogDeriv(state.showZetaLogDeriv ?? false);
     this.spiral.setShowChiLogDeriv(state.showChiLogDeriv ?? false);
     this.spiral.setShowHStar(state.showHStar ?? false);
+    this.spiral.setShowB1StarOverF(state.showB1StarOverF ?? false);
     this.spiral.setShowAkG0(state.showAkG0 ?? false);
     this.spiral.setShowAkQ0(state.showAkQ0 ?? false);
     this.spiral.setShowAkQ1(state.showAkQ1 ?? false);
@@ -1046,6 +1096,7 @@ export class MainWorkspaceModel implements VisualizationModel {
     this.spiral.setShowAkQ3(state.showAkQ3 ?? false);
     this.spiral.setShowAkQ4(state.showAkQ4 ?? false);
     this.spiral.setShowAkSum(state.showAkSum ?? false);
+    this.spiral.setShowSymmetryAxis(state.showSymmetryAxis ?? false);
     this.spiral.setColorLinks(state.colorLinks);
     this.spiral.setSpiralVisible(state.spiralVisible);
     this.spiral.setSpiralFirstHalf(state.spiralFirstHalf ?? false);
@@ -1063,6 +1114,7 @@ export class MainWorkspaceModel implements VisualizationModel {
     this.spiral.setZakVisible(state.zakVisible);
     this.spiral.setZakReflect(state.zakReflect);
     this.spiral.setCrossingSumVisible(state.crossingSumVisible ?? false);
+    this.spiral.setAllRemaindersVisible(state.allRemaindersVisible ?? false);
     this.spiral.setEtaVisible(state.etaVisible);
     this.spiral.setZPrimeVisible(state.zPrimeVisible);
     this.spiral.setZPrimeReflect(state.zPrimeReflect ?? false);

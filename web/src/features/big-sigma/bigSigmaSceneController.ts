@@ -1,3 +1,4 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import * as THREE from "three";
 
 import { bigSigmaLinkColor } from "@/features/big-sigma/bigSigmaLinkColor";
@@ -34,11 +35,6 @@ const R1AK_COLOR = 0xffffff;
 const ZEROS_URL = `${import.meta.env.BASE_URL}zeros-of-f/committed-scan.bin`;
 const LEFT500_URL = `${import.meta.env.BASE_URL}zeros-of-f/sigma-neg500-to-neg400.bin`;
 /** R1ak hunt σ ∈ [−1, 2], T ∈ [0, 55]. Zeros found have σ ≤ 0.967. */
-const R1AK_STRIP_URL = `${import.meta.env.BASE_URL}zeros-of-f/r1ak-s1t55.bin`;
-/** R1ak critical strip, σ ∈ [0, 1], T ∈ [55, 100]. */
-const R1AK_T55_URL = `${import.meta.env.BASE_URL}zeros-of-f/r1ak-strip-t55-100.bin`;
-/** R1ak critical strip, σ ∈ [0, 1], T ∈ [100, 300]. */
-const R1AK_T100_URL = `${import.meta.env.BASE_URL}zeros-of-f/r1ak-strip-t100-300.bin`;
 const R1PS_URL = `${import.meta.env.BASE_URL}zeros-of-f/r1ps-hunt.bin`;
 const HOVER_RADIUS_PX = 12;
 const CLICK_GUARD_PX = 6;
@@ -261,16 +257,12 @@ export class BigSigmaSceneController extends OrthographicPanZoomSceneController 
     }
   }
 
-  /** Siegel catalog: committed scan, the left strip, and the critical-strip hunts. */
+  /** Siegel catalog: committed scan and the σ ∈ [−500, −400] strip. */
   private async fetchSiegelHarvest(): Promise<{ sigma: Float64Array; t: Float64Array }> {
-    const [mainResponse, left500Response, stripResponse, highResponse, higherResponse] =
-      await Promise.all([
-        fetch(ZEROS_URL),
-        fetch(LEFT500_URL),
-        fetch(R1AK_STRIP_URL),
-        fetch(R1AK_T55_URL),
-        fetch(R1AK_T100_URL),
-      ]);
+    const [mainResponse, left500Response] = await Promise.all([
+      fetchStaticData(ZEROS_URL),
+      fetchStaticData(LEFT500_URL),
+    ]);
     if (!mainResponse.ok) {
       throw new Error(`big-sigma zeros HTTP ${String(mainResponse.status)}`);
     }
@@ -280,18 +272,6 @@ export class BigSigmaSceneController extends OrthographicPanZoomSceneController 
       const left500 = parseCommittedScanBin(await left500Response.arrayBuffer());
       points = concatSigmaTPoints(points, { sigma: left500.sigma, t: left500.t });
     }
-    if (stripResponse.ok) {
-      const strip = parseCommittedScanBin(await stripResponse.arrayBuffer());
-      points = concatSigmaTPoints(points, { sigma: strip.sigma, t: strip.t });
-    }
-    if (highResponse.ok) {
-      const high = parseCommittedScanBin(await highResponse.arrayBuffer());
-      points = concatSigmaTPoints(points, { sigma: high.sigma, t: high.t });
-    }
-    if (higherResponse.ok) {
-      const higher = parseCommittedScanBin(await higherResponse.arrayBuffer());
-      points = concatSigmaTPoints(points, { sigma: higher.sigma, t: higher.t });
-    }
     return points;
   }
 
@@ -299,7 +279,7 @@ export class BigSigmaSceneController extends OrthographicPanZoomSceneController 
     url: string,
     label: string,
   ): Promise<{ sigma: Float64Array; t: Float64Array }> {
-    const response = await fetch(url);
+    const response = await fetchStaticData(url);
     if (!response.ok) {
       throw new Error(`big-sigma ${label} HTTP ${String(response.status)}`);
     }

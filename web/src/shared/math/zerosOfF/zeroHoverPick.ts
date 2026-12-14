@@ -85,6 +85,28 @@ export function cssFromFitLocal(
 }
 
 /**
+ * Fit-local point under a CSS pixel; the inverse of {@link cssFromFitLocal}.
+ * Null when the camera or the fit has no extent.
+ */
+export function fitLocalFromCss(
+  cssX: number,
+  cssY: number,
+  map: FitLocalCssMap,
+): { x: number; y: number } | null {
+  const spanX = map.right - map.left;
+  const spanY = map.top - map.bottom;
+  if (spanX === 0 || spanY === 0 || map.scaleX === 0 || map.scaleY === 0) {
+    return null;
+  }
+  const worldX = map.left + (cssX / Math.max(1, map.width)) * spanX;
+  const worldY = map.top - (cssY / Math.max(1, map.height)) * spanY;
+  return {
+    x: (worldX - map.offsetX) / map.scaleX,
+    y: (worldY - map.offsetY) / map.scaleY,
+  };
+}
+
+/**
  * Axis-aligned fit-local box that contains every point within `radiusPx`
  * of the cursor. A point outside the box cannot be the hit, so large
  * clouds can skip the pixel distance. Corners of the box are farther

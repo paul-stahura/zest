@@ -1,8 +1,9 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { parseCriticalStripCsv } from "@/features/critical-strip/criticalStripCsvLoader";
 import { CriticalStripSceneController } from "@/features/critical-strip/criticalStripSceneController";
-import { ARIAS_POS_T_SET, CRITICAL_STRIP_MANIFEST } from "@/features/critical-strip/criticalStripPointSetManifest";
+import { CRITICAL_STRIP_MANIFEST } from "@/features/critical-strip/criticalStripPointSetManifest";
 import type { CriticalPointSet, SigmaRange, SpaceMode, ViewRange } from "@/features/critical-strip/criticalStripTypes";
 
 async function fetchPointSet(id: string, filename: string): Promise<CriticalPointSet> {
@@ -12,7 +13,7 @@ async function fetchPointSet(id: string, filename: string): Promise<CriticalPoin
   // wrong content). encodeURI still handles spaces (→ %20) and the σ
   // character (→ %CF%83) correctly.
   const url = `${import.meta.env.BASE_URL}critical-strip-points/${encodeURI(filename)}`;
-  const res = await fetch(url);
+  const res = await fetchStaticData(url);
   if (!res.ok) throw new Error(`Failed to fetch ${filename}: ${String(res.status)}`);
   const text = await res.text();
   return parseCriticalStripCsv(id, text);
@@ -30,10 +31,6 @@ export type CriticalStripState = {
   loadedSets: CriticalPointSet[];
   totalPoints: number;
   loadingIds: Set<string>;
-  /** When true, ONLY the Arias positive-t f-zeros are shown; all other
-   *  selected background overlays are hidden (their selection is preserved). */
-  ariasExclusive: boolean;
-  ariasLoading: boolean;
 
   toggleExpanded: () => void;
   setSigmaRange: (r: SigmaRange) => void;
@@ -41,7 +38,6 @@ export type CriticalStripState = {
   setBandsVisible: (v: boolean) => void;
   setLocked: (v: boolean) => void;
   togglePointSet: (id: string) => void;
-  toggleAriasExclusive: () => void;
   centerOnCurrent: (durationMs?: number) => void;
 };
 
@@ -58,9 +54,6 @@ export function useCriticalStripState(
   const [selectedSetIds, setSelectedSetIds] = useState<Set<string>>(new Set());
   const [loadedSets, setLoadedSets] = useState<CriticalPointSet[]>([]);
   const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
-  const [ariasExclusive, setAriasExclusive] = useState(false);
-  const [ariasSet, setAriasSet] = useState<CriticalPointSet | null>(null);
-  const [ariasLoading, setAriasLoading] = useState(false);
 
   const controller = useMemo(
     () => new CriticalStripSceneController({ minY: 0, maxY: 7 }, "index", 1),
@@ -84,16 +77,9 @@ export function useCriticalStripState(
     return () => { controller.dispose(); };
   }, [controller]);
 
-  // Single source of truth for what the scene renders. In Arias-exclusive ("solo")
-  // mode ONLY the Arias positive-t set is drawn; every other selected overlay is
-  // hidden (but its selection is retained and restored when solo is turned off).
   useEffect(() => {
-    if (ariasExclusive) {
-      controller.setPointSets(ariasSet === null ? [] : [ariasSet]);
-    } else {
-      controller.setPointSets(loadedSets);
-    }
-  }, [controller, ariasExclusive, ariasSet, loadedSets]);
+    controller.setPointSets(loadedSets);
+  }, [controller, loadedSets]);
 
   // Sync locked auto-center
   const isLockedRef = useRef(isLocked);
@@ -126,10 +112,8 @@ export function useCriticalStripState(
   }, []);
 
   const totalPoints = useMemo(
-    () => ariasExclusive
-      ? (ariasSet?.points.length ?? 0)
-      : loadedSets.reduce((acc, s) => acc + s.points.length, 0),
-    [ariasExclusive, ariasSet, loadedSets],
+    () => loadedSets.reduce((acc, s) => acc + s.points.length, 0),
+    [loadedSets],
   );
 
   const toggleExpanded = useCallback(() => setIsExpanded((v) => !v), []);
@@ -206,22 +190,6 @@ export function useCriticalStripState(
     togglePointSet("01a-champions");
   }, [togglePointSet]);
 
-  // Fetch the (large) Arias set lazily on first solo-enable; the render effect
-  // above swaps the scene to show only it while `ariasExclusive` is true.
-  const toggleAriasExclusive = useCallback(() => {
-    setAriasExclusive((prev) => {
-      const next = !prev;
-      if (next && ariasSet === null && !ariasLoading) {
-        setAriasLoading(true);
-        fetchPointSet(ARIAS_POS_T_SET.id, ARIAS_POS_T_SET.filename)
-          .then((set) => { setAriasSet(set); })
-          .catch((_err: unknown) => { setAriasExclusive(false); })
-          .finally(() => { setAriasLoading(false); });
-      }
-      return next;
-    });
-  }, [ariasSet, ariasLoading]);
-
   const centerOnCurrent = useCallback(
     (durationMs = 500) => {
       const pos = getCurrentPosition();
@@ -242,15 +210,12 @@ export function useCriticalStripState(
     loadedSets,
     totalPoints,
     loadingIds,
-    ariasExclusive,
-    ariasLoading,
     toggleExpanded,
     setSigmaRange,
     toggleSpaceMode,
     setBandsVisible,
     setLocked,
     togglePointSet,
-    toggleAriasExclusive,
     centerOnCurrent,
   };
 }

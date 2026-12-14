@@ -29,7 +29,7 @@ export type HarvestSliceId = (typeof HARVEST_SLICE_IDS)[number];
 /** Hunt 4: one window, one overlay checkbox. */
 export const HUNT4_SLICE_ID = "t398To3900_sigmaNeg50ToNeg10" as const;
 
-/** Hunt 5: same T window, σ ∈ [−20, 0]. */
+/** Hunt 5: same T window, σ ∈ [−10, 0]. The strip from −20 to −10 is in hunt 4. */
 export const HUNT5_SLICE_ID = "t398To3900_sigmaNeg20To0" as const;
 
 export type OverlayHarvestSliceId =

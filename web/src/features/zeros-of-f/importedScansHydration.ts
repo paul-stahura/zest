@@ -1,3 +1,4 @@
+import { fetchStaticData } from "@/shared/io/fetchStaticData";
 import type { ScanRequest, ScanSummary } from "@/shared/scan/scanBackend";
 import type { ArchivedLine, ArchiveEntry, ScanArchive } from "@/shared/persistence/scanArchive";
 
@@ -120,7 +121,7 @@ export async function hydrateImportedScanByLabel(
 
 async function fetchManifest(): Promise<Manifest | null> {
   try {
-    const res = await fetch(MANIFEST_URL);
+    const res = await fetchStaticData(MANIFEST_URL);
     if (!res.ok) return null; // No manifest deployed -> nothing to hydrate.
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- manifest schema is owned by our import script; runtime mismatch is non-fatal (entries are skipped on hydration failure).
     return (await res.json()) as Manifest;
@@ -154,7 +155,7 @@ async function hydrateEntry(
 }
 
 async function fetchAndDecode(url: string): Promise<ArchivedLine[]> {
-  const res = await fetch(url);
+  const res = await fetchStaticData(url);
   if (!res.ok) throw new Error(`fetch ${url} → ${String(res.status)}`);
   const buf = await res.arrayBuffer();
   return decodeBin(buf);
